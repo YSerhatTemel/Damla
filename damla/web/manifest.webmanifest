@@ -1,0 +1,10 @@
+{
+  "name": "Damla — Akıllı sulama",
+  "short_name": "Damla",
+  "lang": "tr",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#eef1ef",
+  "theme_color": "#1757ac",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

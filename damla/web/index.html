@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1757ac">
+<meta name="description" content="Damla: Harran Ovası pamuk tarlaları için günlük sulama kararı">
+<title>Damla — Akıllı sulama panosu</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand-row">
+      <a class="brand" href="#" aria-label="Damla ana sayfa">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3c5.5 7.2 9 12 9 16.4A9 9 0 0 1 7 19.4C7 15 10.5 10.2 16 3Z" fill="var(--series-1)"/><path d="M11.5 20.5a4.6 4.6 0 0 0 4.5 4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        <b>Damla</b>
+      </a>
+      <span class="where" id="where">Harran Ovası, pamuk</span>
+      <div class="today" id="today" aria-live="polite"></div>
+    </div>
+    <div class="sim-bar" role="toolbar" aria-label="Simülasyon denetimi">
+      <label class="sr-only" for="strategy">Strateji</label>
+      <select id="strategy"></select>
+      <button class="btn primary" id="play" type="button">Oynat</button>
+      <button class="btn" id="step" type="button">1 gün ilerlet</button>
+      <label class="sr-only" for="speed">Hız</label>
+      <select id="speed">
+        <option value="2">Yavaş</option>
+        <option value="6" selected>Normal</option>
+        <option value="20">Hızlı</option>
+      </select>
+      <button class="btn" id="reset" type="button">Baştan başlat</button>
+      <span class="spacer"></span>
+      <span class="mode-badge" id="mode"></span>
+    </div>
+    <div class="progress" aria-hidden="true"><i id="progress"></i></div>
+    <nav class="tabs" role="tablist" aria-label="Görünüm">
+      <button role="tab" aria-selected="true" aria-controls="view-today" id="tab-today">Bugün</button>
+      <button role="tab" aria-selected="false" aria-controls="view-season" id="tab-season">Sezon</button>
+      <button role="tab" aria-selected="false" aria-controls="view-compare" id="tab-compare">Stratejiler</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="view" id="view-today" role="tabpanel" aria-labelledby="tab-today">
+    <section aria-labelledby="h-decision">
+      <h2 id="h-decision" class="sr-only">Bugünün kararı</h2>
+      <div class="decision" id="decision"></div>
+    </section>
+    <section aria-labelledby="h-zones">
+      <h2 id="h-zones">Parseller</h2>
+      <p class="lede">Kullanılabilir su, kök bölgesinin tutabildiği suyun ne kadarının şu an dolu olduğunu gösterir. Taralı bölgeye inen parselde bitki strese girer.</p>
+      <div class="zones" id="zones"></div>
+    </section>
+    <section aria-labelledby="h-plan">
+      <h2 id="h-plan">7 günlük sulama planı</h2>
+      <p class="lede">Plan her sabah yeni hava tahmini ve sensör verisiyle yeniden hesaplanır; yalnızca bugünün satırı uygulanır.</p>
+      <div class="plan" id="plan"></div>
+    </section>
+    <section aria-labelledby="h-kpi">
+      <h2 id="h-kpi">Sezon özeti</h2>
+      <dl class="kpis" id="kpis"></dl>
+    </section>
+  </div>
+
+  <div class="view" id="view-season" role="tabpanel" aria-labelledby="tab-season" hidden>
+    <div class="chart-head">
+      <h2>Sezon boyunca</h2>
+      <div class="seg" role="group" aria-label="Parsel seçimi" id="zone-seg"></div>
+    </div>
+    <div class="chart-card">
+      <h3>Kullanılabilir su</h3>
+      <p class="sub">Damla'nın tahmini (±1 standart sapma bandıyla), ham sensör okuması ve simülasyondaki gerçek değer, % olarak</p>
+      <div class="legend" id="lg-water"></div>
+      <div class="chart" id="ch-water"></div>
+    </div>
+    <div class="chart-card">
+      <h3>Günlük su hareketi</h3>
+      <p class="sub">Sulama (brüt) ve yağış ile bitkinin su ihtiyacı (ETc), mm/gün</p>
+      <div class="legend" id="lg-flux"></div>
+      <div class="chart" id="ch-flux"></div>
+    </div>
+    <div class="grid2">
+      <div class="chart-card">
+        <h3>Taban suyu derinliği</h3>
+        <p class="sub">Yüzeyden metre; çizgi aşağı indikçe taban suyu derinleşir</p>
+        <div class="chart" id="ch-wt"></div>
+      </div>
+      <div class="chart-card">
+        <h3>Kök bölgesi tuzluluğu</h3>
+        <p class="sub">ECe, dS/m; pamuk 7,7 dS/m üstünde verim kaybeder</p>
+        <div class="legend" id="lg-ece"></div>
+        <div class="chart" id="ch-ece"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="view" id="view-compare" role="tabpanel" aria-labelledby="tab-compare" hidden>
+    <section>
+      <h2>30 sezonda stratejiler</h2>
+      <p class="lede" id="cmp-lede">Aynı 30 hava yılı ve aynı tarla her stratejiyle ayrı ayrı simüle edildi. Değerler ortalama; küçük yazı %95 güven aralığı.</p>
+      <div class="grid2">
+        <div class="chart-card"><h3>Sezonluk sulama</h3><p class="sub">mm (1 mm = dekara 1 m³)</p><div class="chart" id="ch-cmp-water"></div></div>
+        <div class="chart-card"><h3>Kütlü pamuk verimi</h3><p class="sub">kg/da; eksen 540'tan başlar, çizgiler %95 güven aralığı</p><div class="chart" id="ch-cmp-yield"></div></div>
+      </div>
+      <div class="cmp-wrap"><table class="cmp-table" id="cmp-table"></table></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Damla bir bitirme projesi prototipidir. Pano şu an sanal bir tarlayı izliyor: hava, sensörler ve tarla, Şanlıurfa iklim normallerine (MGM) göre üretilir. Gerçek sensörler <code>/api/ingest/&lt;parsel&gt;</code> ucundan bağlanabilir. Hesaplar FAO-56 (Allen vd., 1998) yöntemine dayanır.</p>
+</footer>
+
+<div class="tip" id="tip" role="status" aria-live="off"></div>
+<script src="app.js"></script>
+</body>
+</html>
