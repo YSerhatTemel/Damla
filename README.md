@@ -2,8 +2,6 @@
 
 Harran Ovası'nda pamuk için günlük sulama kararı veren karar destek sistemi. Her sabah nem sondalarını okur, dijital ikizi (Ensemble Kalman Filtresi) günceller, pompa kapasitesi altında 7 günlük sulama planını model öngörülü kontrolle (MILP) çözer ve yalnızca bugünün kararını uygular.
 
-Bitirme projesi: Yusuf Serhat Temel, Harran Üniversitesi Bilgisayar Mühendisliği, 2026–2027. Yöntem, deneyler ve kaynaklar bitirme raporundadır.
-
 ## Kurulum
 
 Python 3.10 veya üstü gerekir.
@@ -91,7 +89,7 @@ damla/
   engine.py    günlük döngü, senaryolar, sezon özeti
 scripts/       deneyler ve demo üretimi
 tests/         58 otomatik test
-results/       raporda kullanılan deney çıktıları
+results/       simülasyon ve karşılaştırma deney çıktıları
 ```
 
 ## Sonuçlar
