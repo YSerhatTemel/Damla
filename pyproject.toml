@@ -1,0 +1,20 @@
+[project]
+name = "damla"
+version = "1.0.0"
+description = "Damla: Harran Ovası için veri asimilasyonu ve model öngörülü kontrol tabanlı akıllı sulama karar destek sistemi"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Yusuf Serhat Temel" }]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "flask>=3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "matplotlib>=3.7", "pandas>=2.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
