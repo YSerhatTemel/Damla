@@ -1,10 +1,12 @@
 # Damla
 
-Harran Ovası'nda pamuk için günlük sulama kararı veren karar destek sistemi. Her sabah nem sondalarını okur, dijital ikizi (Ensemble Kalman Filtresi) günceller, pompa kapasitesi altında 7 günlük sulama planını model öngörülü kontrolle (MILP) çözer ve yalnızca bugünün kararını uygular.
+English · [Türkçe](README.tr.md)
 
-## Kurulum
+Damla (Turkish for "drop") is a decision-support system that makes daily irrigation decisions for cotton in the Harran Plain, south-eastern Türkiye. Every morning it reads the soil-moisture probes, updates its digital twin with an Ensemble Kalman Filter, solves a 7-day irrigation plan within pump capacity with model-predictive control (MILP), and applies only today's decision.
 
-Python 3.10 veya üstü gerekir.
+## Installation
+
+Requires Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
@@ -12,60 +14,60 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt    # numpy, scipy, flask, pytest
 ```
 
-## Panoyu çalıştırma
+## Running the dashboard
 
 ```bash
 python -m damla.api --warmup 75
 ```
 
-Tarayıcıda http://127.0.0.1:8000 adresini açın. `--warmup 75`, sunucu açılmadan önce sezonun ilk 75 gününü simüle eder; pano böylece sezonun ortasından başlar.
+Open http://127.0.0.1:8000 in a browser. `--warmup 75` simulates the first 75 days of the season before the server starts, so the dashboard opens mid-season.
 
-| Seçenek | Varsayılan | Açıklama |
+| Option | Default | Description |
 |---|---|---|
-| `--strategy` | `damla` | `geleneksel`, `takvim`, `esik`, `damla` ya da `kahin` |
-| `--seed` | `3` | Hava yılı ve sanal tarla örneği |
-| `--warmup` | `0` | Sunucu açılmadan önce simüle edilecek gün |
-| `--host`, `--port` | `127.0.0.1`, `8000` | Dinlenecek adres |
+| `--strategy` | `damla` | `geleneksel` (conventional furrow), `takvim` (scheduled drip), `esik` (sensor-threshold drip), `damla` or `kahin` (oracle with perfect information) |
+| `--seed` | `3` | Weather year and virtual-field sample |
+| `--warmup` | `0` | Days to simulate before the server starts |
+| `--host`, `--port` | `127.0.0.1`, `8000` | Address to listen on |
 
-Pano üç sekmeden oluşur: **Bugün** (kararlar, parseller, 7 günlük plan), **Sezon** (nem, sulama, taban suyu ve tuzluluk grafikleri) ve **Stratejiler** (30 sezonluk deney özeti). Telefonda da çalışır.
+The dashboard has three tabs, labelled in Turkish: **Bugün** (today: decisions, plots and the 7-day plan), **Sezon** (season: soil moisture, irrigation, groundwater and salinity charts) and **Stratejiler** (strategies: summary of the 30-season experiment). It also works on a phone.
 
-## Testler
+## Tests
 
 ```bash
 python -m pytest
 ```
 
-58 test yaklaşık 20 saniyede geçer. FAO-56 çözümlü örneklerini, su ve tuz kütle korunumunu, EnKF ve MPC davranışını, uçtan uca simülasyonu ve API'yi sınar.
+The 58 tests run in about 20 seconds. They check FAO-56 worked examples, water and salt mass conservation, EnKF and MPC behaviour, the end-to-end simulation and the API.
 
-## Deneyler
+## Experiments
 
 ```bash
-python scripts/run_experiments.py              # 343 simülasyon, 2 çekirdekte yaklaşık 7,5 dakika
-python scripts/run_experiments.py --quick      # kısa deneme
-python scripts/run_experiments.py --only E1    # yalnızca strateji karşılaştırması
+python scripts/run_experiments.py              # 343 simulations, about 7.5 minutes on 2 cores
+python scripts/run_experiments.py --quick      # short trial run
+python scripts/run_experiments.py --only E1    # strategy comparison only
 ```
 
-`--processes` çekirdek sayısını belirler. Sonuçlar `results/` klasörüne yazılır:
+`--processes` sets the number of cores. Results are written to `results/`:
 
-| Dosya | İçerik |
+| File | Contents |
 |---|---|
-| `e1_runs.csv`, `e1_summary.json` | E1: 5 strateji × 30 sezon, güven aralıkları, eşleştirilmiş farklar |
-| `e2_twin.json` | E2: EnKF'li ve asimilasyonsuz Damla |
-| `e3_sensitivity.csv`, `.json` | E3: pompa kapasitesi, su teslimi, iklim, tahmin hatası |
-| `e4_multiyear.json` | E4: altı ardışık yıl, iyi ve zayıf drenajlı arazi |
-| `demo/*.json` | Çevrimdışı demoda oynatılan sezonlar |
+| `e1_runs.csv`, `e1_summary.json` | E1: 5 strategies × 30 seasons, confidence intervals, paired differences |
+| `e2_twin.json` | E2: Damla with and without EnKF data assimilation |
+| `e3_sensitivity.csv`, `.json` | E3: pump capacity, water delivery, climate, forecast error |
+| `e4_multiyear.json` | E4: six consecutive years, well- and poorly-drained land |
+| `demo/*.json` | Seasons replayed in the offline demo |
 
-## Sunucusuz demo
+## Serverless demo
 
 ```bash
 python scripts/build_demo.py
 ```
 
-`dist/damla-pano-demo.html` dosyası kayıtlı sezonları oynatır ve internet bağlantısı olmadan açılır. `dist/artifact/` aynı sayfanın veriyi ayrı dosyadan okuyan sürümüdür.
+`dist/damla-pano-demo.html` replays recorded seasons and opens without an internet connection. `dist/artifact/` is a version of the same page that reads its data from a separate file.
 
-## Gerçek sensör bağlama
+## Connecting real sensors
 
-Bir LoRaWAN ağ geçidi ya da MQTT köprüsü okumaları parsel başına gönderir (derinlik m, hacimsel nem m³/m³). Okumalar bir sonraki sabahın analizinde sanal sondaların yerini alır.
+A LoRaWAN gateway or an MQTT bridge posts readings for each plot (depth in m, volumetric water content in m³/m³). The readings replace the virtual probes in the next morning's analysis.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/ingest/A \
@@ -73,35 +75,35 @@ curl -X POST http://127.0.0.1:8000/api/ingest/A \
   -d '{"readings": [{"depth": 0.2, "value": 0.31}, {"depth": 0.4, "value": 0.33}, {"depth": 0.6, "value": 0.34}]}'
 ```
 
-Diğer uç noktalar `damla/api/app.py` dosyasının başında listelenir: `/api/state`, `/api/history`, `/api/recommendation`, `/api/stream` (Server-Sent Events), `/api/export.csv` ve simülasyon denetimi.
+The other endpoints are listed at the top of `damla/api/app.py`: `/api/state`, `/api/history`, `/api/recommendation`, `/api/stream` (Server-Sent Events), `/api/export.csv` and simulation control.
 
-## Klasör yapısı
+## Project structure
 
 ```text
 damla/
-  agro/        FAO-56 ET0, pamuk ve toprak parametreleri, su-tuz-taban suyu bütçesi
-  sim/         hava üreteci, tahmin servisi, sensör hata modelleri
-  twin/        Ensemble Kalman Filtresi, tuz izleyici
-  control/     geleneksel, takvimli ve eşikli kurallar; MILP tabanlı MPC
-  api/         Flask REST + SSE sunucusu
-  web/         pano (HTML, CSS, JavaScript; harici kütüphane yok)
-  climate.py   MGM Şanlıurfa normalleri ve kalibrasyon
-  engine.py    günlük döngü, senaryolar, sezon özeti
-scripts/       deneyler ve demo üretimi
-tests/         58 otomatik test
-results/       simülasyon ve karşılaştırma deney çıktıları
+  agro/        FAO-56 ET0, cotton and soil parameters, water-salt-groundwater budget
+  sim/         weather generator, forecast service, sensor error models
+  twin/        Ensemble Kalman Filter, salt tracker
+  control/     conventional, scheduled and threshold rules; MILP-based MPC
+  api/         Flask REST + SSE server
+  web/         dashboard (HTML, CSS, JavaScript; no external libraries)
+  climate.py   Şanlıurfa climate normals (Turkish State Meteorological Service) and calibration
+  engine.py    daily loop, scenarios, season summary
+scripts/       experiments and demo generation
+tests/         58 automated tests
+results/       simulation and comparison outputs
 ```
 
-## Sonuçlar
+## Results
 
-30 eşleştirilmiş sezon, 15 ha, 3 parsel, 1.500 m³/gün pompa:
+30 paired seasons, 15 ha, 3 plots, 1,500 m³/day pump:
 
-| Strateji | Sulama, mm | Kütlü verim, kg/da | Derine sızma, mm |
+| Strategy | Irrigation, mm | Seed-cotton yield, kg/da | Deep percolation, mm |
 |---|---:|---:|---:|
-| Geleneksel karık | 1.980 | 555 | 934 |
-| Takvimli damla | 1.031 | 596 | 9 |
-| Sensör eşikli damla | 873 | 556 | 0 |
-| **Damla (EnKF + MPC)** | **1.006** | **599** | **3** |
-| Kâhin (tam bilgi) | 989 | 600 | 0 |
+| Conventional furrow | 1,980 | 555 | 934 |
+| Scheduled drip | 1,031 | 596 | 9 |
+| Sensor-threshold drip | 873 | 556 | 0 |
+| **Damla (EnKF + MPC)** | **1,006** | **599** | **3** |
+| Oracle (perfect information) | 989 | 600 | 0 |
 
-Sonuçlar, gerçek parametreleri sistemden gizlenmiş sanal bir tarlada elde edildi. Sahada kullanmadan önce bir deneme sezonuyla doğrulanmalıdır.
+1 da (decare) = 0.1 ha. These results come from a virtual field whose true parameters are hidden from the system. They should be confirmed in a trial season before use in the field.
