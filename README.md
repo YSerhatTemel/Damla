@@ -1,5 +1,7 @@
 # Damla
 
+[![Tests](https://github.com/YSerhatTemel/Damla/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/YSerhatTemel/Damla/actions/workflows/tests.yml)
+
 English · [Türkçe](README.tr.md)
 
 Damla (Turkish for "drop") is a decision-support system that makes daily irrigation decisions for cotton in the Harran Plain, south-eastern Türkiye. Every morning it reads the soil-moisture probes, updates its digital twin with an Ensemble Kalman Filter, solves a 7-day irrigation plan within pump capacity with model-predictive control (MILP), and applies only today's decision.
@@ -37,7 +39,7 @@ The dashboard has three tabs, labelled in Turkish: **Bugün** (today: decisions,
 python -m pytest
 ```
 
-The 58 tests run in about 20 seconds. They check FAO-56 worked examples, water and salt mass conservation, EnKF and MPC behaviour, the end-to-end simulation and the API.
+The 58 tests run in about 20 seconds. They check FAO-56 worked examples, water and salt mass conservation, EnKF and MPC behaviour, the end-to-end simulation and the API. GitHub Actions runs them on every push, with Python 3.10 and 3.14.
 
 ## Experiments
 

@@ -1,5 +1,7 @@
 # Damla
 
+[![Testler](https://github.com/YSerhatTemel/Damla/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/YSerhatTemel/Damla/actions/workflows/tests.yml)
+
 [English](README.md) · Türkçe
 
 Harran Ovası'nda pamuk için günlük sulama kararı veren karar destek sistemi. Her sabah nem sondalarını okur, dijital ikizi (Ensemble Kalman Filtresi) günceller, pompa kapasitesi altında 7 günlük sulama planını model öngörülü kontrolle (MILP) çözer ve yalnızca bugünün kararını uygular.
@@ -37,7 +39,7 @@ Pano üç sekmeden oluşur: **Bugün** (kararlar, parseller, 7 günlük plan), *
 python -m pytest
 ```
 
-58 test yaklaşık 20 saniyede geçer. FAO-56 çözümlü örneklerini, su ve tuz kütle korunumunu, EnKF ve MPC davranışını, uçtan uca simülasyonu ve API'yi sınar.
+58 test yaklaşık 20 saniyede geçer. FAO-56 çözümlü örneklerini, su ve tuz kütle korunumunu, EnKF ve MPC davranışını, uçtan uca simülasyonu ve API'yi sınar. GitHub Actions bu testleri her yüklemede Python 3.10 ve 3.14 ile çalıştırır.
 
 ## Deneyler
 
