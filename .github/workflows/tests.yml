@@ -1,0 +1,32 @@
+name: Testler
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # desteklenen en eski Python, o sürüme uygun en yeni paketler
+          - { os: ubuntu-latest, python: "3.10", requirements: requirements.txt }
+          # test edilmiş kesin sürümler
+          - { os: windows-latest, python: "3.14", requirements: requirements-lock.txt }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.requirements }}
+      - run: python -m pip install -r ${{ matrix.requirements }}
+      - run: python -m pytest
+      - name: Panonun JavaScript sözdizimi
+        run: node --check damla/web/app.js

@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "damla"
 version = "1.0.0"
@@ -13,6 +17,17 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "matplotlib>=3.7", "pandas>=2.0"]
+
+[project.scripts]
+damla = "damla.api.app:main"
+
+# Only the damla package is installed (results/, scripts/, dist/ stay in the repository);
+# the dashboard files and the climate calibration ship with it as package data.
+[tool.setuptools.packages.find]
+include = ["damla*"]
+
+[tool.setuptools.package-data]
+damla = ["data/*.json", "web/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
