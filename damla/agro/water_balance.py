@@ -126,10 +126,15 @@ def regrow_roots(dr, dsub, zr_old, zr_new, zs):
     return dr, dsub
 
 
-def capillary_rise(dr, raw, wt, zr, gw: GroundwaterParams):
+def limit(x, lo, hi):
+    """``np.clip`` for the daily update, where its call overhead dominates (one zone or ~50 members)."""
+    return np.minimum(np.maximum(x, lo), hi)
+
+
+def capillary_rise(dr, raw, wt: float, zr: float, gw: GroundwaterParams):
     """Upward flux from a shallow water table [mm/day]; zero for a wet root zone."""
-    dist = np.maximum(0.0, np.asarray(wt, dtype=float) - zr)
-    demand = np.clip(np.asarray(dr, dtype=float) / np.maximum(raw, 1e-6), 0.0, 1.0)
+    dist = max(0.0, wt - zr)
+    demand = limit(dr / np.maximum(raw, 1e-6), 0.0, 1.0)
     return gw.cr_max * np.exp(-gw.cr_decay * dist) * demand
 
 
@@ -137,13 +142,12 @@ def water_stress(dr, taw, p):
     """FAO-56 Eq. 84 soil-water stress coefficient Ks."""
     raw = p * taw
     ks = np.where(dr <= raw, 1.0, (taw - dr) / np.maximum((1.0 - p) * taw, 1e-9))
-    return np.clip(ks, 0.0, 1.0)
+    return limit(ks, 0.0, 1.0)
 
 
-def effective_rain(rain):
+def effective_rain(rain: float) -> float:
     """Rain minus surface runoff [mm]; heavy clay crusts after ~15 mm (assumption)."""
-    rain = np.asarray(rain, dtype=float)
-    return rain - 0.2 * np.maximum(0.0, rain - 15.0)
+    return float(rain - 0.2 * max(0.0, rain - 15.0))
 
 
 def step(state: ZoneState, params: ZoneParams, crop: Crop, gw: GroundwaterParams, *, das: int,
@@ -162,7 +166,7 @@ def step(state: ZoneState, params: ZoneParams, crop: Crop, gw: GroundwaterParams
     p = crop.depletion_fraction(etc)
     raw = p * taw
 
-    p_eff = float(effective_rain(rain))
+    p_eff = effective_rain(rain)
     ro_rain = rain - p_eff
     ro_irr = gross_irrigation * method.runoff_fraction
     loss_irr = gross_irrigation * method.loss_fraction
@@ -242,10 +246,10 @@ def step_ensemble(dr: np.ndarray, dsub: np.ndarray, kc_mult: np.ndarray, zr_old:
     et0 = forcing.et0 * (1.0 + (et0_noise * rng.standard_normal(n) if rng is not None and et0_noise else 0.0))
     etc = np.maximum(0.0, kc * et0)
     taw = soil.taw(zr)
-    p = np.clip(crop.p_table + 0.04 * (5.0 - etc), 0.1, 0.8)
+    p = limit(crop.p_table + 0.04 * (5.0 - etc), 0.1, 0.8)
     raw = p * taw
     irr = forcing.net_irrigation * (1.0 + (irr_noise * rng.standard_normal(n) if rng is not None and irr_noise else 0.0))
-    p_eff = float(effective_rain(forcing.rain))
+    p_eff = effective_rain(forcing.rain)
     cr = np.minimum(capillary_rise(dr, raw, forcing.wt, zr, gw), etc)
     ks = water_stress(dr, taw, p) * (crop.salinity_factor(forcing.ece) if in_season else 1.0)
     eta = ks * etc
@@ -253,7 +257,7 @@ def step_ensemble(dr: np.ndarray, dsub: np.ndarray, kc_mult: np.ndarray, zr_old:
     if rng is not None and state_noise:
         dr_new = dr_new + state_noise * rng.standard_normal(n)
     perc = np.maximum(0.0, -dr_new)
-    dr_new = np.clip(dr_new, 0.0, taw)
+    dr_new = limit(dr_new, 0.0, taw)
     to_sub = np.minimum(perc, dsub)
     dsub_new = dsub - to_sub
     return {"dr": dr_new, "dsub": dsub_new, "eta": eta, "etc": etc, "perc": perc, "dp": perc - to_sub, "cr": cr,

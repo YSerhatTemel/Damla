@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 from dataclasses import asdict, dataclass, field
+from statistics import median
 
 import numpy as np
 
@@ -30,8 +31,8 @@ from .control.base import DecisionContext, ZoneView
 from .control.mpc import MPCController, MPCWeights
 from .control.rules import CalendarDrip, ThresholdDrip, TraditionalFurrow
 from .sim.sensors import ProbeReading, ZoneInstruments, raw_sensor_depletion
-from .sim.weather import Climatology, ForecastService, WeatherGenerator
-from .twin.enkf import AnalysisInfo, EnKFConfig, SalinityTracker, ZoneEnKF
+from .sim.weather import ForecastService, WeatherGenerator, get_climatology
+from .twin.enkf import AnalysisInfo, EnKFConfig, SalinityTracker, ZoneEnKF, mean
 
 STRATEGIES = {
     "geleneksel": "Geleneksel karık",
@@ -53,18 +54,16 @@ def make_groundwater(cfg) -> GroundwaterParams:
     return GroundwaterParams(ec_gw0=cfg.ec_gw0, **d)
 
 
-def make_strategy(key: str, horizon: int = 7, weights: MPCWeights | None = None):
-    if key == "geleneksel":
+def make_strategy(cfg: ScenarioConfig):
+    if cfg.strategy == "geleneksel":
         return TraditionalFurrow()
-    if key == "takvim":
-        return CalendarDrip()
-    if key == "esik":
-        return ThresholdDrip()
-    if key == "damla":
-        return MPCController(horizon=horizon, weights=weights)
-    if key == "kahin":
-        return MPCController(horizon=horizon, weights=weights, oracle=True)
-    raise KeyError(f"unknown strategy: {key}")
+    if cfg.strategy == "takvim":
+        return CalendarDrip(factor=cfg.calendar_factor)
+    if cfg.strategy == "esik":
+        return ThresholdDrip(trigger=cfg.threshold_trigger, source=cfg.threshold_source)
+    if cfg.strategy in ("damla", "kahin"):
+        return MPCController(horizon=cfg.horizon, weights=MPCWeights(**cfg.mpc_weights), oracle=cfg.strategy == "kahin")
+    raise KeyError(f"unknown strategy: {cfg.strategy}")
 
 
 @dataclass
@@ -107,6 +106,9 @@ class ScenarioConfig:
     truth_variability: float = 1.0
     probe_bias_sd: float = 0.015
     mpc_weights: dict = field(default_factory=dict)
+    calendar_factor: float = 1.0  # "takvim" irrigates for this multiple of the climatological need
+    threshold_trigger: float = 1.0  # "esik" irrigates when the depletion reaches this fraction of RAW
+    threshold_source: str = "sonda"  # "esik" reads the raw probes ("sonda") or the twin's estimate ("ikiz")
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -139,9 +141,9 @@ class Simulation:
         self.cfg = cfg = config or ScenarioConfig()
         self.crop = crop
         self.profile = get_profile(cfg.climate)
-        self.clim = Climatology(self.profile)
+        self.clim = get_climatology(self.profile)
         self.gw = make_groundwater(cfg)
-        self.strategy = make_strategy(cfg.strategy, cfg.horizon, MPCWeights(**cfg.mpc_weights) if cfg.mpc_weights else None)
+        self.strategy = make_strategy(cfg)
         self.method = METHODS[self.strategy.method_key]
         self.oracle = getattr(self.strategy, "oracle", False)
 
@@ -234,7 +236,7 @@ class Simulation:
             raw_dr = raw_sensor_depletion(readings, zr_now, z.params_nominal.soil)
             if raw_dr is not None:
                 z.raw_window = (z.raw_window + [raw_dr])[-3:]
-            dr_raw = float(np.median(z.raw_window)) if z.raw_window else None
+            dr_raw = median(z.raw_window) if z.raw_window else None
             s = z.enkf.summary()
             alerts = [f"{d:.1f} m sondası reddedildi" for d in info.rejected]
             alerts += [f"{r.depth:.1f} m sondası veri göndermedi" for r in readings if r.value is None]
@@ -254,7 +256,8 @@ class Simulation:
             truth = {"zones": [{"soil": z.params_true.soil, "dr": z.state.dr, "dsub": z.state.dsub,
                                 "kc_mult": z.params_true.kc_mult, "zr": z.state.zr} for z in self.zones]}
         ctx = DecisionContext(t=t, date=date, das=das, crop=crop, zones=views, forecast=forecast, capacity_m3=caps,
-                              method=self.method, et0_climatology=self.clim.et0, recent_rain=recent_rain, truth=truth)
+                              method=self.method, et0_climatology=self.clim.et0, recent_rain=recent_rain, truth=truth,
+                              capacity_fn=self.capacity_for)
         decision = self.strategy.decide(ctx)
 
         zone_recs = []
@@ -271,9 +274,8 @@ class Simulation:
             forcing = EnsembleForcing(das=das, et0=et0_meas, rain=rain_meas, net_irrigation=net_meas,
                                       wt=ob["wt_meas"], ece=z.salinity.ece)
             z.enkf.forecast(forcing)
-            s_after = z.enkf.summary()
-            ece_est = z.salinity.update(net_meas, z.enkf.last_cr, ob["ecgw_meas"], z.enkf.last_dp, s_after["dr"],
-                                        s_after["dsub"])
+            ece_est = z.salinity.update(net_meas, z.enkf.last_cr, ob["ecgw_meas"], z.enkf.last_dp,
+                                        mean(z.enkf.dr), mean(z.enkf.dsub))
             sampled = None
             if self.cfg.soil_sample_days and t > 0 and t % self.cfg.soil_sample_days == 0:
                 sampled = float(fl["ece"] * (1.0 + 0.08 * self.rng.standard_normal()))
@@ -292,6 +294,9 @@ class Simulation:
                 "dr_est": round(summ["dr"], 3), "dr_sd": round(summ["dr_sd"], 3), "dsub_est": round(summ["dsub"], 3),
                 "kc_est": round(summ["kc_mult"], 4), "kc_true": round(z.params_true.kc_mult, 4),
                 "bias_est": round(summ["bias"], 4),
+                "taw_est": round(z.enkf.last_taw, 2), "raw_est": round(z.enkf.last_raw, 2),
+                "etc_est": round(z.enkf.last_etc, 3), "eta_est": round(z.enkf.last_eta, 3),
+                "dp_est": round(z.enkf.last_dp, 3),
                 "dr_raw": None if ob["dr_raw"] is None else round(ob["dr_raw"], 3),
                 "probes": [r.to_dict() for r in ob["readings"]], "rejected": ob["info"].rejected,
                 "alerts": ob["alerts"], "ece_est": round(ece_est, 3), "wt_meas": round(ob["wt_meas"], 3),

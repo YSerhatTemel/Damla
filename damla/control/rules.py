@@ -7,6 +7,9 @@
   long-term average ET0 (what a design table or CROPWAT schedule gives).
 * :class:`ThresholdDrip` - the typical IoT rule: irrigate a zone when the
   probes say its depletion passed the readily available water, refill it.
+
+Both drip rules have a setting that makes them use more or less water, so that
+Damla can be compared with well-tuned rules (experiment E5).
 """
 from __future__ import annotations
 
@@ -41,6 +44,12 @@ class CalendarDrip(Strategy):
     method_key = "drip"
     INTERVAL = 3
 
+    def __init__(self, factor: float = 1.0):
+        """``factor`` scales the water need of the table, e.g. 1.2 irrigates for 20 % more evapotranspiration."""
+        if not factor > 0.0:
+            raise ValueError("calendar_factor 0'dan büyük olmalı")
+        self.factor = factor
+
     def decide(self, ctx: DecisionContext) -> Decision:
         n = len(ctx.zones)
         eff = ctx.method.efficiency
@@ -57,7 +66,7 @@ class CalendarDrip(Strategy):
                 if (ctx.das - i) % self.INTERVAL != 0:
                     continue
                 need = sum(crop.kc(ctx.das + k) * ctx.et0_climatology(doy + k) for k in range(self.INTERVAL))
-                need = max(0.0, need - ctx.recent_rain)
+                need = max(0.0, self.factor * need - ctx.recent_rain)
                 gross[i] = need / eff
             if any(g > 0 for g in gross):
                 notes.append("3 günlük rotasyon, uzun yıllar ET₀ ortalamasına göre")
@@ -73,6 +82,15 @@ class ThresholdDrip(Strategy):
     label = "Sensör eşikli damla"
     method_key = "drip"
     MAX_NET_PER_DAY = 20.0
+    SOURCES = {"sonda": "sensör tükenmesi", "ikiz": "ikizin tükenme tahmini"}
+
+    def __init__(self, trigger: float = 1.0, source: str = "sonda"):
+        """Irrigate at ``trigger`` x RAW; the depletion is read from the raw probes or from the twin ("ikiz")."""
+        if not trigger > 0.0:
+            raise ValueError("threshold_trigger 0'dan büyük olmalı")
+        if source not in self.SOURCES:
+            raise ValueError(f"threshold_source şunlardan biri olmalı: {', '.join(self.SOURCES)}")
+        self.trigger, self.source = trigger, source
 
     def decide(self, ctx: DecisionContext) -> Decision:
         n = len(ctx.zones)
@@ -82,15 +100,16 @@ class ThresholdDrip(Strategy):
         if ctx.das >= crop.season_length - LAST_IRRIGATION_BEFORE_HARVEST:
             return Decision([0.0] * n)
         for i, z in enumerate(ctx.zones):
-            if z.dr_raw is None:
+            depletion = z.dr if self.source == "ikiz" else z.dr_raw
+            if depletion is None:
                 continue
             taw = z.soil.taw(z.zr)
             etc_guess = crop.kc(ctx.das) * ctx.et0_climatology(ctx.date.timetuple().tm_yday)
-            raw = crop.depletion_fraction(etc_guess) * taw
-            if z.dr_raw >= raw:
-                requests[i] = min(z.dr_raw, self.MAX_NET_PER_DAY) / eff
-                prio[i] = z.dr_raw / max(taw, 1e-6)
-                notes.append(f"{z.name}: sensör tükenmesi {z.dr_raw:.0f} mm ≥ eşik {raw:.0f} mm")
+            threshold = self.trigger * crop.depletion_fraction(etc_guess) * taw
+            if depletion >= threshold:
+                requests[i] = min(depletion, self.MAX_NET_PER_DAY) / eff
+                prio[i] = depletion / max(taw, 1e-6)
+                notes.append(f"{z.name}: {self.SOURCES[self.source]} {depletion:.0f} mm ≥ eşik {threshold:.0f} mm")
         cap = ctx.capacity_m3[0] if ctx.capacity_m3 else float("inf")
         gross = allocate_capacity(requests, [z.area_ha for z in ctx.zones], cap, prio)
         if any(g + 1e-6 < r for g, r in zip(gross, requests)):

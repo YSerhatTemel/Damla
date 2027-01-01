@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -37,9 +38,9 @@ class DayWeather:
     heatwave: bool = False
 
     def to_dict(self) -> dict:
-        d = asdict(self)
+        d = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in vars(self).items()}
         d["date"] = self.date.isoformat()
-        return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in d.items()}
+        return d
 
 
 @dataclass
@@ -57,7 +58,11 @@ class ForecastDay:
 
 
 class Climatology:
-    """Smooth daily climatology built from the 12 monthly values of a profile."""
+    """Smooth daily climatology built from the 12 monthly values of a profile.
+
+    Every quantity is a function of the day of year only, so each day is evaluated once and then looked
+    up: the MPC's seasonal look-ahead alone asks for ET0 some 7,000 times per season.
+    """
 
     def __init__(self, profile: ClimateProfile):
         self.profile = profile
@@ -68,23 +73,28 @@ class Climatology:
         for m in range(1, 13):
             big_n = fao.daylight_hours(profile.lat, mid_month_doy(m))
             ratio.append(min(0.97, profile.sunshine[m - 1] / big_n))
-        self._tmax = harmonic_interpolator(profile.tmax)
-        self._tmin = harmonic_interpolator(profile.tmin)
-        self._ratio = harmonic_interpolator(ratio)
-        self._ko = harmonic_interpolator(profile.ko)
-        self._u2 = harmonic_interpolator(profile.u2)
-        self._pwet = linear_periodic_interpolator(p_wet)
-        self._wet_mean = linear_periodic_interpolator(wet_mean)
-        self._et0 = harmonic_interpolator(profile.et0_reference)
+        self.tmax = _daily(harmonic_interpolator(profile.tmax))
+        self.tmin = _daily(harmonic_interpolator(profile.tmin))
+        self.sunshine_ratio = _daily(harmonic_interpolator(ratio), 0.1, 0.97)
+        self.ko = _daily(harmonic_interpolator(profile.ko))
+        self.u2 = _daily(harmonic_interpolator(profile.u2), lo=0.5)
+        self.p_wet = _daily(linear_periodic_interpolator(p_wet), 0.002, 0.9)
+        self.wet_mean = _daily(linear_periodic_interpolator(wet_mean), 2.0, 25.0)
+        self.et0 = _daily(harmonic_interpolator(profile.et0_reference), lo=0.3)
 
-    def tmax(self, doy): return float(self._tmax(doy))
-    def tmin(self, doy): return float(self._tmin(doy))
-    def sunshine_ratio(self, doy): return float(np.clip(self._ratio(doy), 0.1, 0.97))
-    def ko(self, doy): return float(self._ko(doy))
-    def u2(self, doy): return float(max(0.5, self._u2(doy)))
-    def p_wet(self, doy): return float(np.clip(self._pwet(doy), 0.002, 0.9))
-    def wet_mean(self, doy): return float(np.clip(self._wet_mean(doy), 2.0, 25.0))
-    def et0(self, doy): return float(max(0.3, self._et0(doy)))
+
+def _daily(curve, lo: float = -np.inf, hi: float = np.inf):
+    """``f(doy) -> float`` for a periodic curve limited to ``lo..hi``; remembers the days it has computed."""
+    @lru_cache(maxsize=None)
+    def value(doy: int) -> float:
+        return min(hi, max(lo, float(curve(doy))))
+    return value
+
+
+@lru_cache(maxsize=None)
+def get_climatology(profile: ClimateProfile) -> Climatology:
+    """The climatology of a profile, built once and shared by all simulations (it never changes)."""
+    return Climatology(profile)
 
 
 class WeatherGenerator:
@@ -96,7 +106,7 @@ class WeatherGenerator:
 
     def __init__(self, profile: ClimateProfile, seed: int = 0, heatwaves: bool = True):
         self.profile = profile
-        self.clim = Climatology(profile)
+        self.clim = get_climatology(profile)
         self.seed = seed
         self.heatwaves = heatwaves
 
@@ -144,7 +154,7 @@ class WeatherGenerator:
             ratio = base + 0.06 * a_sun
             if wet:
                 ratio *= 0.4
-            ratio = float(np.clip(ratio, 0.05, 0.98))
+            ratio = float(min(0.98, max(0.05, ratio)))
             big_n = fao.daylight_hours(prof.lat, doy)
             sunshine = ratio * big_n
 
