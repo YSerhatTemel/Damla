@@ -48,10 +48,14 @@ class SoilMoistureProbe:
         return ProbeReading(self.depth, float(min(0.60, max(0.02, value))), flag)
 
 
-def theta_at_depth(depth: float, dr: float, dsub: float, zr: float, zs: float, soil: Soil) -> float:
-    """Volumetric water content implied by the two-bucket state at a given depth."""
+def theta_at_depth(depth: float, dr: float, dsub: float, zr: float, zs: float, soil: Soil, profile: float = 0.0) -> float:
+    """Volumetric water content implied by the two-bucket state at a given depth.
+
+    With ``profile`` > 0 the depletion of the root zone is smaller near the surface and larger near the bottom,
+    in proportion to the depth; its mean over the root zone stays ``dr``.
+    """
     if depth < zr:
-        return soil.theta_fc - dr / (1000.0 * zr)
+        return soil.theta_fc - dr * (1.0 + profile * (2.0 * depth / zr - 1.0)) / (1000.0 * zr)
     return soil.theta_fc - dsub / (1000.0 * max(zs - zr, 1e-6))
 
 
@@ -61,6 +65,7 @@ class ZoneInstruments:
     representativeness: float = 0.008  # heterogeneity of the real profile around the bucket mean
     piezometer_sd: float = 0.03
     flow_meter_sd: float = 0.02
+    profile: float = 0.0  # see theta_at_depth()
 
     @classmethod
     def default(cls, rng: np.random.Generator, depths=(0.2, 0.4, 0.6), bias_sd: float = 0.015) -> "ZoneInstruments":
@@ -69,7 +74,7 @@ class ZoneInstruments:
     def read_probes(self, dr, dsub, zr, zs, soil_true: Soil, rng) -> list[ProbeReading]:
         out = []
         for probe in self.probes:
-            theta = theta_at_depth(probe.depth, dr, dsub, zr, zs, soil_true)
+            theta = theta_at_depth(probe.depth, dr, dsub, zr, zs, soil_true, self.profile)
             theta += self.representativeness * rng.standard_normal()
             out.append(probe.read(theta, rng))
         return out

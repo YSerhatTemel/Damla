@@ -4,7 +4,14 @@
 
 English · [Türkçe](README.tr.md)
 
-Damla (Turkish for "drop") is a decision-support system that makes daily irrigation decisions for cotton in the Harran Plain, south-eastern Türkiye. Every morning it reads the soil-moisture probes, updates its digital twin with an Ensemble Kalman Filter, solves a 7-day irrigation plan within pump capacity with model-predictive control (MILP), and applies only today's decision.
+Damla (Turkish for "drop") is a decision-support system that makes daily irrigation decisions for cotton in the Harran Plain, south-eastern Türkiye. Every morning it reads the soil-moisture probes, updates its digital twin with an Ensemble Kalman Filter, solves a 7-day irrigation plan within pump capacity with model-predictive control (MILP), and applies only today's decision. It is a graduation-project prototype: the field, the weather and the sensors are simulated, and it has not been tried in a real field yet.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
+  <img src="docs/dashboard-light.png" alt="The dashboard's Today tab, in Turkish: the decision of the day (give plot B 22 mm), the soil water of the three plots and the 7-day irrigation plan">
+</picture>
+
+**[Open the demo in your browser](https://yserhattemel.github.io/Damla/dist/damla-pano-demo.html)**: it replays recorded seasons, with nothing to install. The dashboard is in Turkish.
 
 ## Installation
 
@@ -32,9 +39,12 @@ Open http://127.0.0.1:8000 in a browser. `--warmup 75` simulates the first 75 da
 | `--seed` | `3` | Weather year and virtual-field sample |
 | `--warmup` | `0` | Days to simulate before the server starts |
 | `--host`, `--port` | `127.0.0.1`, `8000` | Address to listen on |
+| `--token` | none; generated with `--host` | Key needed to change the simulation; can also be set with the `DAMLA_TOKEN` environment variable |
 | `--results` | `results/` | Folder with the experiment results shown in the **Stratejiler** tab; can also be set with the `DAMLA_RESULTS_DIR` environment variable |
 
-The dashboard has three tabs, labelled in Turkish: **Bugün** (today: decisions, plots and the 7-day plan), **Sezon** (season: soil moisture, irrigation, groundwater and salinity charts) and **Stratejiler** (strategies: summary of the 30-season experiment and a comparison with well-tuned rules). It also works on a phone.
+`--host 0.0.0.0` lets other devices on your network open the dashboard, for example a phone. The server then prints an address that ends with a key, `/#anahtar=...`; replace `0.0.0.0` with the network address of the computer. Pages opened without the key can only watch. The connection is not encrypted, so use this only on a network you trust.
+
+The dashboard has three tabs, labelled in Turkish: **Bugün** (today: decisions, plots and the 7-day plan), **Sezon** (season: soil moisture, irrigation, groundwater and salinity charts) and **Stratejiler** (strategies: summary of the 30-season experiment, a comparison with well-tuned rules, and fields that deviate from the model). It also works on a phone.
 
 The numbers on the dashboard are ones the system would also know in a real field: decisions, measurements and the digital twin's estimates. The hidden values of the virtual field appear only in the curves labelled "Gerçek (simülasyon)" (actual value, simulation). The yield, percolation and stress days in the season summary are estimates too, so they can differ from the actual values in the experiment tables.
 
@@ -42,14 +52,15 @@ The numbers on the dashboard are ones the system would also know in a real field
 
 ```bash
 python -m pytest
+node --test tests/dashboard.test.js    # the dashboard; needs Node.js 18 or newer, no packages
 ```
 
-The 93 tests run in a minute or two. They check FAO-56 worked examples, water and salt mass conservation, EnKF and MPC behaviour, the end-to-end simulation, the API, the experiment statistics, and that the recorded E1 and E5 results can still be reproduced. GitHub Actions runs them on every push: on Linux with Python 3.10 and 3.14, and on Windows with the versions in `requirements-lock.txt`.
+The 138 Python tests run in a minute or two. They check FAO-56 worked examples, water and salt mass conservation, EnKF and MPC behaviour, the end-to-end simulation, the API, the experiment statistics, and that the recorded E1, E5 and E6 results can still be reproduced. The 7 dashboard tests draw every recorded season without a browser and press the buttons against a fake server. GitHub Actions runs all of them on every push: on Linux with Python 3.10 and 3.14, and on Windows with the versions in `requirements-lock.txt`. It also installs the package and opens its dashboard.
 
 ## Experiments
 
 ```bash
-python scripts/run_experiments.py              # 2,143 simulations; about 35 minutes on a laptop on battery
+python scripts/run_experiments.py              # 4,063 simulations; about 40 minutes on a laptop on battery
 python scripts/run_experiments.py --quick      # short trial run, writes to results/quick/
 python scripts/run_experiments.py --only E1    # strategy comparison only
 ```
@@ -63,6 +74,7 @@ python scripts/run_experiments.py --only E1    # strategy comparison only
 | `e3_sensitivity.csv`, `.json` | E3: pump capacity, water delivery, climate, forecast error |
 | `e4_multiyear.json` | E4: six consecutive years, well- and poorly-drained land |
 | `e5_rival_runs.csv`, `e5_rival.json` | E5: well-tuned rules; the schedule with 10 factors, the threshold rule with 10 triggers, read from the raw probes and from the digital twin. Takes its Damla seasons from E1 and E3 |
+| `e6_mismatch_runs.csv`, `e6_mismatch.json` | E6: the comparison of E5, and Damla without data assimilation, in virtual fields that deviate from the model |
 | `demo/*.json` | Seasons replayed in the offline demo |
 | `provenance.json` | The environment each experiment was run in: git commit, Python, NumPy and SciPy versions |
 
@@ -86,15 +98,23 @@ python scripts/build_demo.py
 
 `dist/damla-pano-demo.html` replays recorded seasons and opens without an internet connection. `dist/artifact/` is a version of the same page that reads its data from a separate file.
 
-## Connecting real sensors
+## Sending real probe readings
 
-A LoRaWAN gateway or an MQTT bridge posts readings for each plot (depth in m, volumetric water content in m³/m³). The readings replace the virtual probes in the next morning's analysis.
+A LoRaWAN gateway or an MQTT bridge can post the readings of each plot (depth in m, volumetric water content in m³/m³). The next morning's analysis uses them.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/ingest/A \
   -H 'Content-Type: application/json' \
   -d '{"readings": [{"depth": 0.2, "value": 0.31}, {"depth": 0.4, "value": 0.33}, {"depth": 0.6, "value": 0.34}]}'
 ```
+
+From the first reading on, the virtual probes of that plot are switched off until the season is reset. On a day without readings, the digital twin relies on its model alone and the dashboard says so. A server with a key also needs `-H 'Authorization: Bearer <key>'`.
+
+This is enough to try out probes and a gateway, but not to irrigate a real field. Three things are still missing for that:
+
+- measured weather, groundwater level and soil salinity, and a real forecast; all of these are simulated,
+- a record of the irrigation that was really applied; Damla assumes that its decision was carried out,
+- permanent storage; the season is kept in memory and is lost when the server stops.
 
 The other endpoints are listed at the top of `damla/api/app.py`: `/api/state`, `/api/history`, `/api/recommendation`, `/api/stream` (Server-Sent Events), `/api/export.csv` and simulation control.
 
@@ -111,7 +131,8 @@ damla/
   climate.py   Şanlıurfa climate normals (Turkish State Meteorological Service) and calibration
   engine.py    daily loop, scenarios, season summary
 scripts/       experiments and demo generation
-tests/         93 automated tests
+tests/         138 Python tests and 7 dashboard tests
+docs/          screenshots
 .github/       GitHub Actions workflow that runs the tests on every push
 results/       simulation and comparison outputs
 ```
@@ -147,4 +168,39 @@ With water five days a week, Damla clearly beat the threshold rules. Its lead ov
 
 The weak point of the rules is their tuning. To use as much water as Damla, the factor had to lie between ×0.98 and ×1.66 and the trigger between 36% and 67%, depending on the condition. They were chosen for this comparison by looking at the results; in the field they are not known in advance. Damla ran with the same settings in all four conditions.
 
-These results come from a virtual field whose true parameters are hidden from the system. They should be confirmed in a trial season before use in the field.
+### When the field does not follow the model
+
+In the experiments above, the virtual field obeys the same equations as the digital twin. Only its soil limits, crop coefficient and sensor errors differ, and these are hidden from the system. A real field will also behave differently. In E6 the field therefore deviates from the model in five ways, and neither Damla nor the rules are told. The sizes of the deviations are assumptions made before the first run; they were not measured in Harran. The comparison is the same as above, over 10 seasons:
+
+| The virtual field | Damla's yield, kg/da | vs. schedule | vs. threshold, raw probes | vs. threshold, digital twin |
+|---|---:|---:|---:|---:|
+| Roots reach 0.9 m instead of 1.2 m | 599 | +7.8 [4.0, 11.5] | +6.6 [4.5, 8.7] | +0.9 [−0.1, 1.9] |
+| Stress starts when 50% of the available water is used up, not 65% | 588 | +7.4 [4.2, 10.5] | +10.5 [7.1, 13.8] | +2.8 [0.3, 5.3] |
+| The crop develops 10 days ahead of the calendar | 599 | +12.2 [9.5, 15.0] | +7.3 [4.5, 10.1] | +4.7 [3.0, 6.4] |
+| 15% of the irrigation runs past the roots through cracks | 597 | +4.1 [1.3, 6.9] | +11.0 [8.9, 13.1] | +4.0 [2.2, 5.8] |
+| The upper soil, where the probes are, is wetter than the soil below it | 592 | +4.6 [2.1, 7.1] | +7.9 [6.0, 9.7] | −0.5 [−3.3, 2.4] |
+| All five together | 563 | +7.3 [4.5, 10.0] | +11.1 [7.6, 14.5] | +6.4 [3.6, 9.2] |
+
+Damla stayed ahead of the schedule and of the raw-probe threshold in every case. Against the threshold rule that reads its digital twin, the difference is clear in three cases: early development, cracks, and all five together. In the other three, no difference could be shown when the 18 comparisons are considered together.
+
+Staying ahead of the rules does not make the deviations harmless:
+
+- With all five together, Damla harvested 563 kg/da with 1,120 mm of water. When the model was right, the same ten seasons gave 600 kg/da with 990 mm. Damla irrigated too little: a schedule with the factor ×2.5 harvested 588 kg/da, with 1,456 mm.
+- The probes helped most where the field used more water than the model expected. Compared with a Damla that does not correct its estimate, they added 17 kg/da with early development, 22 kg/da with cracks and 35 kg/da with all five together.
+- The probes can also mislead. With a wetter upper soil, and with stress that starts earlier, the corrected Damla irrigated about 50 mm less and harvested about 6 kg/da less than the uncorrected one. These two losses are borderline: their intervals reach to about zero.
+
+All results on this page come from a virtual field. They should be confirmed in a trial season before use in the field.
+
+## References
+
+- Akın, S., & Şimşek, M. (2021). Harran Ovası'nda çiftçi koşullarında sulamadan dönen sularda kalite-kantitenin izlenmesi ve su uygulama randımanın saptanması. *Ege Üniversitesi Ziraat Fakültesi Dergisi*, 58(3), 365–376. https://doi.org/10.20289/zfdergi.668163 (conventional furrow irrigation and the farmers' yield)
+- Allen, R. G., Pereira, L. S., Raes, D., & Smith, M. (1998). *Crop evapotranspiration: Guidelines for computing crop water requirements*. FAO Irrigation and Drainage Paper 56. https://www.fao.org/4/x0490e/x0490e00.htm (reference evapotranspiration, crop and soil parameters, water stress, effect of salinity, yield)
+- Evensen, G. (2003). The Ensemble Kalman Filter: Theoretical formulation and practical implementation. *Ocean Dynamics*, 53, 343–367. https://doi.org/10.1007/s10236-003-0036-9 (digital twin)
+- Huangfu, Q., & Hall, J. A. J. (2018). Parallelizing the dual revised simplex method. *Mathematical Programming Computation*, 10(1), 119–142. https://doi.org/10.1007/s12532-017-0130-5 (HiGHS, the solver of the irrigation plan)
+- Kum, G. (2022). Yarıkurak sahalarda referans evapotranspirasyonun (ETo) alansal dağılımı ve zamansal değişimi: Şanlıurfa örneği. *Türk Coğrafya Dergisi*, 80, 87–96. https://doi.org/10.17211/tcd.1116059 (calibration of humidity and wind)
+- Richardson, C. W. (1981). Stochastic simulation of daily precipitation, temperature, and solar radiation. *Water Resources Research*, 17(1), 182–190. https://doi.org/10.1029/WR017i001p00182 (weather generator)
+- Turkish State Meteorological Service (MGM). Climate normals of Şanlıurfa, 1929–2025. https://www.mgm.gov.tr/Veridegerlendirme/Il-Ve-Ilceler-Istatistik.Aspx?m=SANLIURFA (temperature, sunshine, rainfall)
+
+## License
+
+[MIT](LICENSE)

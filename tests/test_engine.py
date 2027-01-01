@@ -76,6 +76,51 @@ def test_snapshot_and_ingest():
     assert snap["plan"] is None or len(snap["plan"]["gross"]) == 3
 
 
+def test_a_zone_with_real_probes_never_falls_back_to_the_virtual_ones():
+    """A day without readings used to be filled, without a word, with readings of the virtual field."""
+    sim = Simulation(ScenarioConfig(seed=1, strategy="esik"))
+    sim.run(5)
+    sim.ingest("A", [{"depth": 0.2, "value": 0.33}])
+    first, *silent = sim.run(5)
+    assert [p["flag"] for p in first["zones"][0]["probes"]] == ["ingested"]
+    for day in silent:
+        a, b = day["zones"][0], day["zones"][1]
+        assert a["probes"] == [] and any("okuması gelmedi" in alert for alert in a["alerts"])
+        assert len(b["probes"]) == 3  # the other zones keep their virtual probes
+    assert silent[-1]["zones"][0]["dr_raw"] is None  # the raw-probe rule does not act on an old reading for ever
+    assert silent[-1]["zones"][0]["dr_sd"] > first["zones"][0]["dr_sd"]  # and the twin says that it knows less
+
+
+def test_field_mismatch_changes_the_field_but_not_the_nominal_model():
+    """Experiment E6: the hidden field gets other equations, the twin keeps its own and is not told."""
+    plain = Simulation(ScenarioConfig(seed=1, strategy="takvim"))
+    base = plain.run(120)
+    for settings, column, smaller in (({"root_depth": 0.75}, "zr", True), ({"p_shift": -0.15}, "raw", True),
+                                      ({"early_days": 10}, "kc", False), ({"bypass": 0.15}, "perc", False)):
+        sim = Simulation(ScenarioConfig(seed=1, strategy="takvim", field_mismatch=settings))
+        day, was = sim.run(70)[-1]["zones"][0], base[69]["zones"][0]
+        if column == "perc":
+            day, was = ({column: sum(z["perc"] for r in s.history[:70] for z in r["zones"])} for s in (sim, plain))
+        assert (day[column] < was[column]) if smaller else (day[column] > was[column]), settings
+        assert sim.zones[0].enkf.crop == plain.zones[0].enkf.crop
+        assert sim.zones[0].enkf.zr == pytest.approx(base[69]["zones"][0]["zr"], abs=1e-3)
+    probes = Simulation(ScenarioConfig(seed=1, strategy="takvim", field_mismatch={"profile": 0.5})).run(120)[-1]["zones"][0]
+    assert probes["dr_true"] == base[-1]["zones"][0]["dr_true"]  # the same field, read differently:
+    for wet, even in zip(probes["probes"][:2], base[-1]["zones"][0]["probes"][:2]):
+        assert wet["value"] is None or wet["value"] > even["value"]  # above the middle of the root zone
+
+
+def test_settings_are_validated():
+    with pytest.raises(ValueError, match="bypas"):
+        Simulation(ScenarioConfig(field_mismatch={"bypas": 0.1}))
+    with pytest.raises(ValueError, match="kahin"):  # the oracle knows the field, so the field must follow its model
+        Simulation(ScenarioConfig(strategy="kahin", field_mismatch={"bypass": 0.1}))
+    with pytest.raises(ValueError, match="key"):
+        Simulation(ScenarioConfig(zones=[ScenarioConfig().zones[0]] * 2))
+    with pytest.raises(ValueError, match="capacity_m3_day"):
+        Simulation(ScenarioConfig(capacity_m3_day=float("nan")))
+
+
 def test_config_roundtrip():
     cfg = ScenarioConfig(seed=7, strategy="takvim", capacity_m3_day=1200)
     again = ScenarioConfig.from_dict(cfg.to_dict())

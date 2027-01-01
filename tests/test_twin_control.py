@@ -1,6 +1,7 @@
 """Digital twin (EnKF) and controllers."""
 import datetime as dt
 import warnings
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from damla.agro.crop import COTTON
 from damla.agro.soil import SOILS
 from damla.agro.water_balance import DRIP, GroundwaterParams
+from damla.control import mpc
 from damla.control.base import DecisionContext, ZoneView, allocate_capacity
 from damla.control.mpc import D_, DP_, I_, N_VARS, S_, U_, Y_, MPCController, MPCWeights, constraint_matrix
 from damla.control.rules import CalendarDrip, ThresholdDrip, TraditionalFurrow
@@ -81,6 +83,19 @@ def test_mpc_without_feasibility_jump_is_as_good():
         fast = MPCController(weights=MPCWeights(time_limit=60.0, feasibility_jump=False)).decide(ctx).solver
     assert default["status"] == fast["status"] == 0
     assert fast["objective"] == pytest.approx(default["objective"], rel=MPCWeights.mip_gap)
+
+
+def test_backup_rule_irrigates_when_the_solver_returns_no_plan(monkeypatch):
+    """It used to irrigate nothing, which on a hot day is the worst answer."""
+    monkeypatch.setattr(mpc, "milp", lambda **kw: SimpleNamespace(x=None, status=1, message="time limit"))
+    controller = MPCController()
+    dec = controller.decide(_ctx(dr=(95.0, 20.0, 80.0), caps=(1500.0,) * 7))
+    assert dec.gross_mm[0] == pytest.approx(20.0 / DRIP.efficiency)  # the driest zone first, a full turn
+    assert dec.gross_mm[1] == 0.0  # far from its stress limit
+    assert dec.gross_mm[2] == pytest.approx(30.0 - 20.0 / DRIP.efficiency)  # what the pump has left
+    assert dec.plan_gross_mm is None and controller.last_plan is None
+    assert "yedek kural" in dec.notes[0]
+    assert MPCController().decide(_ctx(dr=(95.0,) * 3, caps=(0.0,) * 7)).gross_mm == [0.0] * 3  # no delivery today
 
 
 def test_mpc_respects_farm_capacity():

@@ -257,7 +257,8 @@
       const missing = zi.probes.filter(p => p.flag === 'missing').length;
       const rejected = zi.probes.filter(p => p.flag === 'rejected').length;
       let sensor;
-      if (rejected) sensor = status('critical', `${rejected} sonda tutarsız okudu, ikiz yok saydı`);
+      if (!n) sensor = status('warning', 'Bugün sonda okuması gelmedi');
+      else if (rejected) sensor = status('critical', `${rejected} sonda tutarsız okudu, ikiz yok saydı`);
       else if (missing) sensor = status('warning', `${n - missing}/${n} sonda veri gönderdi`);
       else sensor = status('good', `${n}/${n} sonda çalışıyor`);
       const eceKind = zi.ece >= crop.ece_threshold ? 'critical' : zi.ece >= crop.ece_warning ? 'warning' : 'good';
@@ -291,6 +292,7 @@
       $('#h-plan').textContent = 'Sulama planı';
       const g = S.zones.map(z => `${z.name}: ${fmt(S.data.zones[z.key].gross[i])} mm`).join(', ');
       const why = S.data.days.das[i] >= S.meta.crop.irrigation_end ? 'Hasat öncesi sulama dönemi kapandı; bu sezon için yeni plan yok.'
+        : ['damla', 'kahin'].includes(S.strategy) ? `Bugün plan hesaplanamadı; kararı yedek kural verdi. Bugün: ${g}.`
         : `${strategyLabel(S.strategy)} ileriye dönük plan üretmez; kararı günü gününe verir. Bugün: ${g}.`;
       $('#plan').innerHTML = `<div class="empty">${why}</div>`;
       return;
@@ -680,9 +682,33 @@
     const row = (name, r, setting = '–') => `<tr><td>${name}</td><td>${setting}</td><td>${fmt(r.irrigation_mm)}</td><td>${fmt(r.yield_kg_ha / 10, 1)}</td><td>${fmt(r.deep_percolation_mm)}</td><td>${fmt(r.stress_days, 1)}</td></tr>`;
     $('#rival-points').innerHTML = '<thead><tr><th>Strateji</th><th>Ayar</th><th>Sulama, mm</th><th>Verim, kg/da</th><th>Derine sızma, mm</th><th>Stresli gün</th></tr></thead><tbody>'
       + row('Damla', cur.damla) + rules.map(k => cur.rules[k].curve.map(r => row(RIVAL_RULES[k].name, r, RIVAL_RULES[k].setting(r.setting))).join('')).join('') + '</tbody>';
-    const gain = (k, d) => `<td class="${d.holm_p >= 0.05 || (d.ci_lo <= 0 && d.ci_hi >= 0) ? 'unclear' : ''}">${d.mean_diff > 0 ? '+' : ''}${fmt(d.mean_diff / 10, 1)}<span class="ci">${fmt(d.ci_lo / 10, 1)} ile ${fmt(d.ci_hi / 10, 1)}</span><span class="ci">ayar ${RIVAL_RULES[k].setting(d.setting)}</span></td>`;
-    $('#rival-table').innerHTML = `<thead><tr><th>Koşul</th><th>Damla: sulama, mm</th><th>Damla: verim, kg/da</th>${rules.map(k => `<th>${RIVAL_RULES[k].than}, kg/da</th>`).join('')}</tr></thead><tbody>`
-      + keys.map(k => `<tr class="${k === S.rival ? 'me' : ''}"><td>${RIVAL_SCENARIOS[k][1]}</td><td>${fmt(sc[k].damla.irrigation_mm)}</td><td>${fmt(sc[k].damla.yield_kg_ha / 10, 1)}</td>${rules.map(r => gain(r, sc[k].rules[r].same_water)).join('')}</tr>`).join('') + '</tbody>';
+    $('#rival-table').innerHTML = gainTable(sc, keys.map(k => [k, RIVAL_SCENARIOS[k][1]]), S.rival);
+  }
+
+  /** One row per condition: Damla's water and yield, and its yield minus the rule's at equal water. */
+  function gainTable(sc, names, selected, probes = false) {
+    const rules = Object.keys(RIVAL_RULES);
+    const cell = (d, setting = '') => `<td class="${d.holm_p >= 0.05 || (d.ci_lo <= 0 && d.ci_hi >= 0) ? 'unclear' : ''}">${d.mean_diff > 0 ? '+' : ''}${fmt(d.mean_diff / 10, 1)}<span class="ci">${fmt(d.ci_lo / 10, 1)} ile ${fmt(d.ci_hi / 10, 1)}</span>${setting && `<span class="ci">ayar ${setting}</span>`}</td>`;
+    const row = ([k, name]) => `<tr class="${k === selected ? 'me' : ''}"><td>${name}</td><td>${fmt(sc[k].damla.irrigation_mm)}</td><td>${fmt(sc[k].damla.yield_kg_ha / 10, 1)}</td>`
+      + rules.map(r => cell(sc[k].rules[r].same_water, RIVAL_RULES[r].setting(sc[k].rules[r].same_water.setting))).join('')
+      + (probes ? cell(sc[k].closed_minus_open.yield_kg_ha) : '') + '</tr>';
+    return `<thead><tr><th>Koşul</th><th>Damla: sulama, mm</th><th>Damla: verim, kg/da</th>${rules.map(r => `<th>${RIVAL_RULES[r].than}, kg/da</th>`).join('')}${probes ? '<th>Sondaların katkısı, kg/da</th>' : ''}</tr></thead><tbody>${names.map(row).join('')}</tbody>`;
+  }
+
+  const MISMATCHES = { // experiment E6
+    kok: 'Kökler 1,2 m yerine 0,9 m derine iniyor',
+    stres: 'Stres, kullanılabilir suyun %65\'i yerine %50\'si tükenince başlıyor',
+    gelisim: 'Bitki takvimden 10 gün önde gelişiyor',
+    kacak: 'Sulamanın %15\'i çatlaklardan köklerin altına kaçıyor',
+    profil: 'Sondaların bulunduğu üst toprak alttakinden nemli',
+    hepsi: 'Beşi birden'
+  };
+
+  /** The same comparison in fields that do not follow the equations of the twin. */
+  function renderMismatch() {
+    const sc = (S.experiments && S.experiments.e6_mismatch || {}).scenarios;
+    $('#mismatch').hidden = !sc;
+    if (sc) $('#mismatch-table').innerHTML = gainTable(sc, Object.entries(MISMATCHES).filter(([k]) => sc[k]), null, true);
   }
 
   let compareDrawn = ''; // nothing here changes from day to day, so draw it again only when one of these does
@@ -692,6 +718,7 @@
     if (sig === compareDrawn) return;
     compareDrawn = sig;
     renderRival();
+    renderMismatch();
     if (!ex) {
       $('#cmp-lede').textContent = S.experiments ? 'Deney sonuçları bulunamadı. Önce scripts/run_experiments.py çalıştırın.' : 'Deney sonuçları yükleniyor.';
       return;
@@ -745,9 +772,11 @@
 
   /* ------------------------------------------------------------ controls */
   const TAB_HASH = { today: '#bugun', season: '#sezon', compare: '#karsilastirma' };
+  // A server that other computers can reach accepts changes only from pages opened with its key, #anahtar=...
+  const accessKey = () => (location.hash.match(/^#anahtar=([\w-]+)$/) || [])[1];
   function setTab(tab, push = true) {
     S.tab = tab;
-    if (push && location.hash !== TAB_HASH[tab]) history.replaceState(null, '', TAB_HASH[tab]);
+    if (push && !accessKey() && location.hash !== TAB_HASH[tab]) history.replaceState(null, '', TAB_HASH[tab]);
     ['today', 'season', 'compare'].forEach(t => {
       $(`#tab-${t}`).setAttribute('aria-selected', String(t === tab));
       $(`#view-${t}`).hidden = t !== tab;
@@ -756,10 +785,27 @@
   }
 
   async function api(path, body) {
-    const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    const headers = { 'Content-Type': 'application/json' };
+    if (accessKey()) headers.Authorization = `Bearer ${accessKey()}`;
+    const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers, body: JSON.stringify(body) });
+    if (!r.ok) {
+      const reply = await r.json().catch(() => ({}));
+      throw new Error(reply.error || `${path}: ${r.status}`);
+    }
     return r.json();
   }
+
+  // Controls: show why the server refused, and go back to its state
+  const control = action => async e => {
+    try {
+      await action(e);
+      if (S.mode === 'live') $('#mode').textContent = CONNECTED;
+    } catch (err) {
+      $('#mode').textContent = `Yapılamadı: ${err.message}`;
+      if (S.mode === 'live') await loadLive().catch(() => {});
+    }
+  };
+  const CONNECTED = 'Canlı: Damla sunucusuna bağlı';
 
   function demoTick() {
     if (S.cursor < S.total - 1) { S.cursor += 1; render(); } else { stopDemo(); }
@@ -771,31 +817,31 @@
       .map(k => `<option value="${k}">${strategyLabel(k)}</option>`).join('');
     $('#strategy').value = S.strategy;
     $('#speed').value = String(S.speed);
-    $('#strategy').addEventListener('change', async e => {
+    $('#strategy').addEventListener('change', control(async e => {
       S.strategy = e.target.value;
       if (S.mode === 'demo') { loadDemoStrategy(S.strategy, true); render(); }
       else { S.running = false; await api('/api/sim/reset', { strategy: S.strategy }); await loadLive(); }
-    });
-    $('#play').addEventListener('click', async () => {
+    }));
+    $('#play').addEventListener('click', control(async () => {
       if (S.mode === 'demo') {
         if (S.running) stopDemo();
         else { if (S.cursor >= S.total - 1) S.cursor = 0; S.running = true; S.timer = setInterval(demoTick, 1000 / S.speed); render(); }
       } else if (S.running) { await api('/api/sim/pause', {}); S.running = false; render(); }
       else { await api('/api/sim/run', { speed: S.speed }); S.running = true; render(); }
-    });
-    $('#step').addEventListener('click', async () => {
+    }));
+    $('#step').addEventListener('click', control(async () => {
       if (S.mode === 'demo') { if (S.running) stopDemo(); demoTick(); }
       else { S.running = false; await api('/api/sim/step', { days: 1 }); }
-    });
-    $('#speed').addEventListener('change', async e => {
+    }));
+    $('#speed').addEventListener('change', control(async e => {
       S.speed = Number(e.target.value);
       if (S.mode === 'demo' && S.running) { clearInterval(S.timer); S.timer = setInterval(demoTick, 1000 / S.speed); }
       if (S.mode === 'live' && S.running) await api('/api/sim/run', { speed: S.speed });
-    });
-    $('#reset').addEventListener('click', async () => {
+    }));
+    $('#reset').addEventListener('click', control(async () => {
       if (S.mode === 'demo') { stopDemo(); S.cursor = 0; render(); }
       else { S.running = false; await api('/api/sim/reset', {}); await loadLive(); }
-    });
+    }));
     ['today', 'season', 'compare'].forEach(t => $(`#tab-${t}`).addEventListener('click', () => setTab(t)));
     const fromHash = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === location.hash);
     if (fromHash) setTab(fromHash, false);
@@ -862,7 +908,7 @@
     try {
       S.meta = await api('/api/meta');
       S.mode = 'live';
-      $('#mode').textContent = 'Canlı: Damla sunucusuna bağlı';
+      $('#mode').textContent = CONNECTED;
       bindControls();
       await loadLive();
       if (new URLSearchParams(location.search).get('stream') !== '0') openStream();

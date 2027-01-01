@@ -18,7 +18,8 @@ available water + terminal cost.  The stress penalty per mm of extra
 depletion equals the transpiration it removes (FAO-56 Eq. 84 slope) times a
 value-of-transpiration weight, so the trade-off has a physical meaning.
 
-Solved with HiGHS through ``scipy.optimize.milp``.
+Solved with HiGHS through ``scipy.optimize.milp``.  If the solver returns no
+plan, a simple rule irrigates the zones that would pass their stress limit.
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import csc_array
 
 from ..agro.water_balance import effective_rain
-from .base import Decision, DecisionContext, Strategy
+from .base import Decision, DecisionContext, Strategy, allocate_capacity
 from .rules import LAST_IRRIGATION_BEFORE_HARVEST
 
 N_VARS = 6  # per zone-day: I, y, D, DP, S, U
@@ -228,8 +229,9 @@ class MPCController(Strategy):
                        bounds=Bounds(0.0, ub), options=options)
         elapsed = time.perf_counter() - t0
         if res.x is None:
-            return Decision([0.0] * nz, notes=["Optimizasyon çözülemedi; bugün sulama yok"],
-                            solver={"status": int(res.status), "message": res.message, "time": elapsed})
+            self.last_plan = None
+            gross, notes = self._without_plan(ctx, zin, eff)
+            return Decision(gross, notes=notes, solver={"status": int(res.status), "message": res.message, "time": elapsed})
 
         x = res.x[: nz * h * N_VARS].reshape(nz, h, N_VARS)
         net = np.where(x[:, :, I_] > 0.0, x[:, :, I_], 0.0)
@@ -243,6 +245,21 @@ class MPCController(Strategy):
         return Decision(gross_today, plan_gross_mm=plan, notes=notes,
                         solver={"status": int(res.status), "objective": float(res.fun), "time": elapsed,
                                 "n_vars": nv, "n_rows": n_rows})
+
+    def _without_plan(self, ctx: DecisionContext, zin: list[dict], eff: float) -> tuple[list[float], list[str]]:
+        """Backup decision: refill every zone that would pass its stress limit today, the driest first."""
+        requests, priority = [], []
+        for zi in zin:
+            day = zi["rows"][0]
+            tonight = zi["d0"] + day["growth"] + day["etc"] - day["peff"]  # depletion without irrigation
+            needed = tonight > day["raw"] and tonight >= self.w.min_net
+            requests.append(min(tonight, self.w.max_net) / eff if needed else 0.0)
+            priority.append(tonight / max(day["taw"], 1e-6))
+        gross = allocate_capacity(requests, [zi["area"] for zi in zin], max(0.0, ctx.capacity_m3[0]), priority)
+        gross = [g if g >= self.w.min_net / eff - 1e-6 else 0.0 for g in gross]
+        notes = ["Sulama planı hesaplanamadı; bugün yedek kural karar verdi: stres sınırını geçecek parsel sulanır."]
+        notes += [f"{z.name}: bugün {g:.0f} mm (brüt)." for z, g in zip(ctx.zones, gross) if g > 0]
+        return gross, notes
 
     def _seasonal_targets(self, ctx: DecisionContext, zin: list[dict], stop_das: int, eff: float) -> None:
         """Upper level: storage the soil must hold at the horizon end to bridge a coming shortfall.

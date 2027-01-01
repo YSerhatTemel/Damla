@@ -1,4 +1,5 @@
 """Statistics of the experiment script and the offline demo built from its recordings."""
+import csv
 import json
 from pathlib import Path
 
@@ -6,7 +7,8 @@ import pytest
 
 from damla.engine import STRATEGIES, ScenarioConfig
 from scripts import build_demo
-from scripts.run_experiments import add_holm, jobs_e5, paired_tests, recorded_runs, rival_summary, same_water
+from scripts.run_experiments import (MISMATCHES, OPEN_LOOP, add_holm, jobs_e5, jobs_e6, mismatch_summary, paired_tests,
+                                     recorded_runs, rival_summary, same_water)
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
@@ -52,6 +54,31 @@ def test_every_e5_setting_is_a_scenario_field():
     for job in jobs:
         config = ScenarioConfig.from_dict(job["config"]).to_dict()
         assert all(config[name] == value for name, value in job["config"].items())
+
+
+def test_every_e6_field_is_a_scenario_field():
+    jobs = jobs_e6([1, 2])
+    assert len(jobs) == 6 * 2 * (2 + 3 * 10)
+    assert {json.dumps(j["config"]["field_mismatch"]) for j in jobs} == {json.dumps(m) for m in MISMATCHES.values()}
+    for job in jobs:
+        config = ScenarioConfig.from_dict(job["config"])
+        config.validate()
+        assert all(config.to_dict()[name] == value for name, value in job["config"].items())
+
+
+@pytest.mark.skipif(not (RESULTS / "e6_mismatch.json").exists(), reason="results/e6_mismatch.json is not present")
+def test_recorded_e6_summary_matches_the_recorded_runs():
+    with (RESULTS / "e6_mismatch_runs.csv").open(encoding="utf-8") as f:
+        runs = [{k: v if k in ("label", "rule") else float(v or "nan") for k, v in r.items()} for r in csv.DictReader(f)]
+    recorded = json.loads((RESULTS / "e6_mismatch.json").read_text(encoding="utf-8"))["scenarios"]
+    again = mismatch_summary(runs)["scenarios"]
+    assert recorded.keys() == again.keys() == MISMATCHES.keys()
+    for label, scenario in recorded.items():
+        assert scenario["mismatch"] == MISMATCHES[label] and len([r for r in runs if (r["label"], r["rule"]) == (label, OPEN_LOOP)]) == scenario["n"]
+        for m, t in scenario["closed_minus_open"].items():
+            assert again[label]["closed_minus_open"][m] == pytest.approx(t, rel=1e-3, abs=1e-3)
+        for rule, r in scenario["rules"].items():
+            assert again[label]["rules"][rule]["same_water"] == pytest.approx(r["same_water"], rel=1e-3, abs=1e-3)
 
 
 @pytest.mark.skipif(not (RESULTS / "e5_rival.json").exists(), reason="results/e5_rival.json is not present")

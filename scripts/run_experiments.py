@@ -1,6 +1,6 @@
 """Run every experiment reported in the thesis and write the results to ``results/``.
 
-    python scripts/run_experiments.py            # all experiments (2,143 runs)
+    python scripts/run_experiments.py            # all experiments (4,063 runs)
     python scripts/run_experiments.py --quick    # fewer seeds, for a smoke test; writes to results/quick/
 
 E1  30 seasons x 5 strategies, paired weather (same seeds)          -> e1_runs.csv, e1_summary.json
@@ -11,6 +11,8 @@ E4  six consecutive years, drained vs poorly drained saline land     -> e4_multi
 E5  Damla against well-tuned rules at equal water: the calendar
     with 10 factors, the threshold rule with 10 triggers, read from
     the raw probes or from the twin                                   -> e5_rival_runs.csv, e5_rival.json
+E6  the same comparison, and the open-loop twin, in fields that do not
+    follow the twin's equations (shallow roots, cracks, ...)          -> e6_mismatch_runs.csv, e6_mismatch.json
 Demo histories for the dashboard (one season per strategy)          -> demo/*.json
 Environment of every run (git commit, Python, NumPy/SciPy versions)  -> provenance.json
 
@@ -62,6 +64,17 @@ RIVAL_RULES = {  # rule: configuration, the setting that is varied, its values
     "esik_ikiz": ({"strategy": "esik", "threshold_source": "ikiz"}, "threshold_trigger", TRIGGERS),
 }
 RIVAL_METRICS = ["irrigation_mm", "yield_kg_ha", "deep_percolation_mm", "stress_days", "events"]
+# E6: errors in the model of the twin, the MPC and the rules.  The sizes were fixed before the first run.
+MISMATCHES = {
+    "kok": {"root_depth": 0.75},  # roots stop at 0.9 m (compacted layer) instead of 1.2 m
+    "stres": {"p_shift": -0.15},  # stress starts at a depletion fraction of 0.50 instead of 0.65
+    "gelisim": {"early_days": 10},  # the canopy closes ten days before the FAO-56 calendar
+    "kacak": {"bypass": 0.15},  # 15 % of the irrigation runs past the roots through cracks in the clay
+    "profil": {"profile": 0.5},  # the root zone is wetter at the top, where the probes are, than at the bottom
+}
+MISMATCHES["hepsi"] = {k: v for m in MISMATCHES.values() for k, v in m.items()}
+OPEN_LOOP = "damla_acik_dongu"
+TWIN_METRICS = ["rmse_twin", "rmse_raw"]
 
 
 def run_one(job: dict) -> dict:
@@ -132,6 +145,17 @@ def jobs_e5(seeds_base, seeds_other):
              "config": {"seed": s, **config, name: value, **extra}}
             for label, extra in RIVAL_SCENARIOS.items() for rule, (config, name, values) in RIVAL_RULES.items()
             for value in values for s in (seeds_base if label == "temel" else seeds_other)]
+
+
+def jobs_e6(seeds):
+    fields = {label: {"field_mismatch": m} for label, m in MISMATCHES.items()}
+    jobs = [{"experiment": "E6", "label": label, "rule": rule, "config": {"seed": s, "strategy": "damla", **twin, **extra}}
+            for label, extra in fields.items() for rule, twin in (("damla", {}), (OPEN_LOOP, {"assimilate": False}))
+            for s in seeds]
+    return jobs + [{"experiment": "E6", "label": label, "rule": rule, "setting": value,
+                    "config": {"seed": s, **config, name: value, **extra}}
+                   for label, extra in fields.items() for rule, (config, name, values) in RIVAL_RULES.items()
+                   for value in values for s in seeds]
 
 
 def jobs_demo(seed):
@@ -224,7 +248,7 @@ def same_water(damla: list[dict], rule: list[dict]) -> dict:
     return {**paired_difference(ours, theirs), "setting": float(np.mean(settings)), "outside": outside}
 
 
-def rival_summary(rows: list[dict], damla: list[dict]) -> dict:
+def rival_summary(rows: list[dict], damla: list[dict], scenarios=RIVAL_SCENARIOS) -> dict:
     """E5 per scenario: each rule's water-yield curve and Damla's gain over it at equal water.
 
     ``damla`` are the Damla runs of the same scenarios and seeds, from E1 and E3.
@@ -233,7 +257,7 @@ def rival_summary(rows: list[dict], damla: list[dict]) -> dict:
         return {m: float(np.mean([r[m] for r in runs])) for m in RIVAL_METRICS}
 
     out = {}
-    for label in RIVAL_SCENARIOS:
+    for label in scenarios:
         seeds = {r["seed"] for r in rows if r["label"] == label}
         ours = [r for r in damla if r["label"] == label and r["seed"] in seeds]
         rules = {}
@@ -244,6 +268,23 @@ def rival_summary(rows: list[dict], damla: list[dict]) -> dict:
         out[label] = {"n": len(ours), "damla": means(ours), "rules": rules}
     add_holm([rule["same_water"] for s in out.values() for rule in s["rules"].values()])
     return {"scenarios": out}
+
+
+def mismatch_summary(rows: list[dict]) -> dict:
+    """E6 per kind of model error: the comparison of E5, and what the probe readings correct (closed - open loop)."""
+    def means(runs):
+        return {m: float(np.mean([r[m] for r in runs])) for m in RIVAL_METRICS + TWIN_METRICS}
+
+    closed, opened = ([r for r in rows if r["rule"] == rule] for rule in ("damla", OPEN_LOOP))
+    out = rival_summary([r for r in rows if r["rule"] in RIVAL_RULES], closed, MISMATCHES)
+    tests = []
+    for label, scenario in out["scenarios"].items():
+        a, b = (sorted((r for r in runs if r["label"] == label), key=lambda r: r["seed"]) for runs in (closed, opened))
+        paired = {m: paired_difference([r[m] for r in a], [r[m] for r in b]) for m in ("irrigation_mm", "yield_kg_ha")}
+        scenario.update({"mismatch": MISMATCHES[label], "damla": means(a), "open_loop": means(b), "closed_minus_open": paired})
+        tests += paired.values()
+    add_holm(tests)
+    return out
 
 
 def provenance(args: argparse.Namespace) -> dict:
@@ -304,7 +345,7 @@ def recorded_runs(out: Path) -> tuple[list[dict], list[dict]]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="fewer seeds, for a smoke test")
-    ap.add_argument("--only", default="E1,E2,E3,E4,E5,DEMO")
+    ap.add_argument("--only", default="E1,E2,E3,E4,E5,E6,DEMO")
     ap.add_argument("--out", type=Path, default=None, help="output folder (default: results/; with --quick results/quick/)")
     ap.add_argument("--processes", type=int, default=max(2, (os.cpu_count() or 2) // 2),
                     help="parallel runs (default: half the logical processors)")
@@ -332,6 +373,8 @@ def main():
         jobs += jobs_e4(list(range(1, n4 + 1)))
     if "E5" in which:
         jobs += jobs_e5(seeds1, list(range(1, n3 + 1)))
+    if "E6" in which:
+        jobs += jobs_e6(list(range(1, (2 if args.quick else n3) + 1)))
     if "DEMO" in which:
         jobs += jobs_demo(seed=3)
     t0 = time.time()
@@ -377,6 +420,10 @@ def main():
         # from the files, so that it also stays up to date when only E1 or E3 were run again
         json.dump(rival_summary(*recorded_runs(out)), (out / "e5_rival.json").open("w", encoding="utf-8"),
                   indent=2, ensure_ascii=False)
+    e6 = [r for r in results if r["experiment"] == "E6"]
+    if e6:
+        write_csv(out / "e6_mismatch_runs.csv", e6, ["label", "rule", "setting", "seed"] + RIVAL_METRICS + TWIN_METRICS)
+        json.dump(mismatch_summary(e6), (out / "e6_mismatch.json").open("w", encoding="utf-8"), indent=2, ensure_ascii=False)
     for r in results:
         if r["experiment"] == "DEMO":
             json.dump({"strategy": r["strategy"], "label": STRATEGIES[r["strategy"]], "config": r["config"],

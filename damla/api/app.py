@@ -17,20 +17,33 @@ POST /api/sim/step                body: {"days": n}
 POST /api/sim/run                 body: {"speed": days_per_second}
 POST /api/sim/pause
 POST /api/ingest/<zone>           body: {"readings": [{"depth": 0.2, "value": 0.31}, ...]}
+
+Invalid requests get 4xx with {"error": "..."}.  Every POST changes the
+simulation, so it is refused when it comes from a page of another site and,
+if the server has a token, without ``Authorization: Bearer <token>``.
+Reading needs no token.  A server that other computers can reach (``--host``)
+always has a token.
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import hmac
 import io
+import math
 import os
 import queue
+import re
+import secrets
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from flask.json.provider import DefaultJSONProvider
+from werkzeug.exceptions import HTTPException
 
+from .. import __version__
 from ..agro.soil import SOILS
 from ..climate import MGM_NORMALS, MONTHS_TR, get_profile
 from ..engine import STRATEGIES, ScenarioConfig, Simulation
@@ -39,7 +52,8 @@ from .serialize import (compact_day, compact_history, dashboard_meta, load_exper
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
-VERSION = "1.0.0"
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+MAX_BODY_BYTES = 64 * 1024
 
 
 def default_results_dir() -> Path:
@@ -89,12 +103,14 @@ class SimulationService:
 
     # -- control -----------------------------------------------------------
     def reset(self, overrides: dict) -> dict:
+        """Start a new season; an invalid setting raises ValueError and leaves the current one running."""
+        unknown = sorted(set(overrides) - set(ScenarioConfig.__dataclass_fields__))
+        if unknown:
+            raise ValueError(f"bilinmeyen alan: {', '.join(unknown)}")
+        sim = Simulation(ScenarioConfig.from_dict({**self.sim.cfg.to_dict(), **overrides}))
         self.pause()
         with self.lock:
-            base = self.sim.cfg.to_dict()
-            base.update({k: v for k, v in overrides.items() if k in ScenarioConfig.__dataclass_fields__})
-            cfg = ScenarioConfig.from_dict(base)
-            self.sim = Simulation(cfg)
+            self.sim = sim
             snap = self.snapshot()
         self.publish("snapshot", snap)
         return snap
@@ -194,12 +210,52 @@ class StrictJSONProvider(DefaultJSONProvider):
         return strict_dumps(super().dumps, obj, **kwargs)
 
 
-def create_app(service: SimulationService | None = None, results_dir: Path | None = None) -> Flask:
+def request_object() -> dict:
+    """The JSON object in the request body; an empty body counts as {}."""
+    if not request.get_data():
+        return {}
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400, "istek gövdesi bir JSON nesnesi olmalı")
+    return body
+
+
+def from_another_site() -> bool:
+    """Whether a page of another site sent the request; programs that are not browsers send neither header.
+
+    ``Sec-Fetch-Site`` is the browser's own answer and also holds behind a proxy.  Browsers leave it out for plain
+    http to other computers; then the address of the page must be the address of this server.
+    """
+    site, origin = request.headers.get("Sec-Fetch-Site"), request.headers.get("Origin")
+    if site:
+        return site not in ("same-origin", "none")
+    return origin is not None and urlsplit(origin).netloc != request.host
+
+
+def create_app(service: SimulationService | None = None, results_dir: Path | None = None,
+               token: str | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.json = StrictJSONProvider(app)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     svc = service or SimulationService()
     app.config["service"] = svc
     results = Path(results_dir) if results_dir else default_results_dir()
+
+    @app.before_request
+    def guard_changes():
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return
+        if from_another_site():
+            abort(403, "başka bir siteden gelen istek reddedildi")
+        given = request.headers.get("Authorization", "")
+        if token and not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            abort(401, "değişiklik için anahtar gerekli; panoyu sunucunun yazdığı anahtarlı adresle açın")
+
+    @app.errorhandler(HTTPException)
+    def json_error(exc: HTTPException):
+        if not request.path.startswith("/api/"):
+            return exc
+        return jsonify({"error": exc.description}), exc.code
 
     @app.get("/")
     def index():
@@ -213,13 +269,13 @@ def create_app(service: SimulationService | None = None, results_dir: Path | Non
 
     @app.get("/api/health")
     def health():
-        return jsonify({"status": "ok", "version": VERSION})
+        return jsonify({"status": "ok", "version": __version__})
 
     @app.get("/api/meta")
     def meta():
         prof = get_profile(svc.sim.cfg.climate)
         return jsonify({
-            "version": VERSION,
+            "version": __version__,
             **dashboard_meta(),
             "soils": {k: {"label": s.label, "theta_fc": s.theta_fc, "theta_wp": s.theta_wp} for k, s in SOILS.items()},
             "climates": {"sanliurfa": "Şanlıurfa (MGM)", "akcakale": "Güney ova / Akçakale"},
@@ -290,32 +346,28 @@ def create_app(service: SimulationService | None = None, results_dir: Path | Non
 
     @app.post("/api/sim/reset")
     def reset():
-        body = request.get_json(silent=True) or {}
-        if "strategy" in body and body["strategy"] not in STRATEGIES:
-            return jsonify({"error": f"bilinmeyen strateji: {body['strategy']}"}), 400
+        body = request_object()
         try:
             snap = svc.reset(body)
-        except (TypeError, ValueError, KeyError) as exc:
-            return jsonify({"error": f"geçersiz senaryo: {exc}"}), 400
+        except (TypeError, ValueError) as exc:
+            abort(400, f"geçersiz senaryo: {exc}")
         return jsonify(round_floats(snap))
 
     @app.post("/api/sim/step")
     def step():
-        body = request.get_json(silent=True) or {}
-        try:
-            days = int(body.get("days", 1))
-        except (TypeError, ValueError):
-            days = 0
-        if not 1 <= days <= 400:
-            return jsonify({"error": "days 1 ile 400 arasında bir tam sayı olmalı"}), 400
+        days = request_object().get("days", 1)
+        if type(days) is not int or not 1 <= days <= 400:
+            abort(400, "days 1 ile 400 arasında bir tam sayı olmalı")
         svc.pause()
         out = svc.step(days)
         return jsonify({"stepped": len(out), "t": svc.sim.t, "done": svc.sim.done})
 
     @app.post("/api/sim/run")
     def run():
-        body = request.get_json(silent=True) or {}
-        svc.start(body.get("speed"))
+        speed = request_object().get("speed", svc.speed)
+        if type(speed) not in (int, float) or not 0 < speed < math.inf:
+            abort(400, "speed 0'dan büyük bir sayı olmalı (gün/saniye)")
+        svc.start(speed)
         return jsonify({"running": True, "speed": svc.speed})
 
     @app.post("/api/sim/pause")
@@ -325,15 +377,15 @@ def create_app(service: SimulationService | None = None, results_dir: Path | Non
 
     @app.post("/api/ingest/<zone>")
     def ingest(zone: str):
-        body = request.get_json(silent=True) or {}
+        body = request_object()
         try:
             readings = validate_readings(body.get("readings"))
             with svc.lock:
                 svc.sim.ingest(zone, readings)
         except KeyError:
-            return jsonify({"error": f"bilinmeyen parsel: {zone}"}), 404
+            abort(404, f"bilinmeyen parsel: {zone}")
         except (TypeError, ValueError) as exc:
-            return jsonify({"error": str(exc)}), 400
+            abort(400, str(exc))
         return jsonify({"accepted": len(readings), "zone": zone, "applies_to_t": svc.sim.t}), 202
 
     return app
@@ -348,12 +400,21 @@ def main() -> None:
     ap.add_argument("--warmup", type=int, default=0, help="days to simulate before serving")
     ap.add_argument("--results", type=Path, default=None,
                     help="folder with e1_summary.json etc. (default: $DAMLA_RESULTS_DIR, the checkout's results/ or ./results)")
+    ap.add_argument("--token", default=os.environ.get("DAMLA_TOKEN"),
+                    help="required to change the simulation (default: $DAMLA_TOKEN; generated if --host opens the server "
+                         "to other computers)")
     args = ap.parse_args()
+    if args.token and not re.fullmatch(r"[A-Za-z0-9_-]+", args.token):
+        ap.error("--token may only contain letters without accents, digits, - and _")
+    token = args.token or (None if args.host in LOOPBACK else secrets.token_urlsafe(16))
     service = SimulationService(ScenarioConfig(seed=args.seed, strategy=args.strategy))
     if args.warmup:
         service.step(args.warmup)
-    app = create_app(service, results_dir=args.results)
-    print(f"Damla panosu: http://{args.host}:{args.port}")
+    app = create_app(service, results_dir=args.results, token=token)
+    host = f"[{args.host}]" if ":" in args.host else args.host
+    print(f"Damla panosu: http://{host}:{args.port}" + (f"/#anahtar={token}" if token else ""))
+    if args.host in ("0.0.0.0", "::"):
+        print("Başka bir cihazdan açarken adrese bu bilgisayarın ağ adresini yazın. Anahtarsız açanlar panoyu yalnızca izler.")
     app.run(host=args.host, port=args.port, threaded=True, debug=False)
 
 

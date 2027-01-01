@@ -40,5 +40,10 @@ jobs:
           cache-dependency-path: ${{ matrix.requirements }}
       - run: python -m pip install -r ${{ matrix.requirements }}
       - run: python -m pytest
-      - name: JavaScript syntax of the dashboard
-        run: node --check damla/web/app.js
+      - name: Dashboard script
+        run: node --test tests/dashboard.test.js
+      # -I leaves the checkout out of the search path: this imports the installed copy, with its data files
+      - name: Installed package
+        run: |
+          python -m pip install --no-deps .
+          python -I -c "from damla.api.app import create_app; c = create_app().test_client(); assert c.get('/').status_code == 200 and c.get('/api/state').status_code == 200"

@@ -139,6 +139,9 @@ def load_calibration() -> dict:
     return cal
 
 
+PROFILES = ("sanliurfa", "akcakale")
+
+
 def get_profile(key: str = "sanliurfa") -> ClimateProfile:
     cal = load_calibration()
     base = dict(
