@@ -7,47 +7,36 @@
   const fmt = (v, d = 0) => {
     if (v == null || !Number.isFinite(v)) return '–';
     NF[d] = NF[d] || new Intl.NumberFormat('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
-    return NF[d].format(v);
+    const s = NF[d].format(v);
+    return /^-[0,]+$/.test(s) ? s.slice(1) : s; // no "-0,0"
   };
   const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
   const MONTHS_LONG = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
   const WEEKDAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
   const STRATEGY_ORDER = ['geleneksel', 'takvim', 'esik', 'damla', 'kahin'];
-  const STRATEGY_LABELS = {
-    geleneksel: 'Geleneksel karık', takvim: 'Takvimli damla', esik: 'Sensör eşikli damla',
-    damla: 'Damla (EnKF + MPC)', kahin: 'Kâhin (tam bilgi)'
-  };
-  const CROP = { ky: 0.85, ymax: 6000, eceTh: 7.7 };
+  const strategyLabel = k => S.meta.strategies[k] || k;
 
   const S = {
     mode: 'live', strategy: 'damla', zones: [], data: null, cursor: -1, total: 0,
-    running: false, speed: 6, timer: null, es: null, zoneSel: null, tab: 'today',
-    experiments: null, capacity: 1500, demo: null
+    running: false, speed: 6, timer: null, es: null, zoneSel: null, rival: 'temel', tab: 'today',
+    experiments: null, capacity: 1500, demo: null,
+    meta: null // strategy names and crop constants, from /api/meta or the demo bundle
   };
 
   /* ------------------------------------------------------------------ data */
-  const ZF = ['gross', 'dr_true', 'dr_est', 'dr_sd', 'dr_raw', 'taw', 'raw', 'zr', 'ks', 'eta', 'etc', 'dp', 'perc',
-    'ece', 'ece_est', 'wt', 'kc_est', 'kc_true', 'bias_est', 'cr'];
   const DF = ['t', 'date', 'das', 'stage', 'season', 'et0', 'rain', 'tmax', 'tmin', 'rh', 'heat', 'cap', 'used'];
 
-  function emptyData(keys) {
+  function emptyData() {
     const d = { days: {}, zones: {}, notes: [], plans: [], forecasts: [] };
     DF.forEach(k => { d.days[k] = []; });
-    keys.forEach(z => {
-      d.zones[z] = { probes: [], flags: [], alerts: [] };
-      ZF.forEach(f => { d.zones[z][f] = []; });
-    });
     return d;
   }
 
   function appendDay(d, day) {
     DF.forEach(k => d.days[k].push(day[k]));
-    Object.entries(day.zones).forEach(([z, v]) => {
-      if (!d.zones[z]) return;
-      ZF.forEach(f => d.zones[z][f].push(v[f]));
-      d.zones[z].probes.push(v.probes);
-      d.zones[z].flags.push(v.flags);
-      d.zones[z].alerts.push(v.alerts);
+    Object.entries(day.zones).forEach(([z, rec]) => {
+      const cols = d.zones[z] || (d.zones[z] = {}); // the first day after a reset creates the columns
+      Object.entries(rec).forEach(([f, v]) => (cols[f] || (cols[f] = [])).push(v));
     });
     d.notes.push(day.notes); d.plans.push(day.plan); d.forecasts.push(day.forecast);
   }
@@ -67,49 +56,50 @@
   }
 
   /* -------------------------------------------------------------- metrics */
+  // Zone cards and season figures use only what a real installation knows too: decisions, measurements and the
+  // twin's estimates (*_est).  The hidden truth of the virtual field appears only in the two curves named "Gerçek".
   function zoneAt(z, i) {
     const c = S.data.zones[z];
-    const taw = c.taw[i] || 1;
-    const awPct = v => (v == null ? null : Math.max(0, Math.min(100, 100 * (1 - v / taw))));
+    const taw = c.taw_est[i] || 1;
     return {
-      taw, raw: c.raw[i], dr: c.dr_est[i], sd: c.dr_sd[i], drRaw: c.dr_raw[i], drTrue: c.dr_true[i],
-      aw: awPct(c.dr_est[i]), awRaw: awPct(c.dr_raw[i]), awTrue: awPct(c.dr_true[i]),
-      stressLine: 100 * (1 - c.raw[i] / taw), sdPct: 100 * c.dr_sd[i] / taw,
-      gross: c.gross[i], zr: c.zr[i], wt: c.wt[i], ece: c.ece[i], eceEst: c.ece_est[i], kc: c.kc_est[i],
-      etc: c.etc[i], probes: c.probes[i], flags: c.flags[i], alerts: c.alerts[i]
+      raw: c.raw_est[i], dr: c.dr_est[i], aw: Math.max(0, Math.min(100, 100 * (1 - c.dr_est[i] / taw))),
+      stressLine: 100 * (1 - c.raw_est[i] / taw), sdPct: 100 * c.dr_sd[i] / taw,
+      gross: c.gross[i], zr: c.zr[i], wt: c.wt_meas[i], ece: c.ece_est[i], kc: c.kc_est[i], etc: c.etc_est[i],
+      probes: c.probes[i].map((v, k) => ({ v, depth: c.depths[i][k], flag: c.flags[i][k] }))
     };
   }
 
   function seasonMetrics(i) {
     const keys = S.zones.map(z => z.key);
     const area = S.zones.reduce((a, z) => a + z.area_ha, 0) || 1;
+    const crop = S.meta.crop;
     let m3 = 0, dpMm = 0, yieldKgHa = 0, stress = 0, events = 0, rejected = 0;
     keys.forEach((k, zi) => {
       const c = S.data.zones[k];
       const a = S.zones[zi].area_ha;
       let eta = 0, etc = 0, dp = 0, g = 0, st = 0;
       for (let t = 0; t <= i; t++) {
-        g += c.gross[t]; dp += c.dp[t];
+        g += c.gross[t]; dp += c.dp_est[t];
         if (c.gross[t] > 0) events += 1;
         const das = S.data.days.das[t];
-        if (das >= 0 && das < 180) {
-          eta += c.eta[t]; etc += c.etc[t];
-          if (c.ks[t] < 0.95) st += 1;
+        if (das >= 0 && das < crop.season_length) {
+          eta += c.eta_est[t]; etc += c.etc_est[t];
+          if (c.eta_est[t] < 0.95 * c.etc_est[t]) st += 1;
         }
-        rejected += (c.flags[t] || []).filter(f => f === 'spike').length;
+        rejected += c.flags[t].filter(f => f === 'rejected').length;
       }
-      const rel = etc > 0 ? Math.max(0, 1 - CROP.ky * (1 - eta / etc)) : 1;
-      yieldKgHa += CROP.ymax * rel * a;
+      const rel = etc > 0 ? Math.max(0, 1 - crop.ky * (1 - eta / etc)) : 1;
+      yieldKgHa += crop.y_max * rel * a;
       m3 += g * a * 10; dpMm += dp * a; stress += st;
     });
     const irrMm = m3 / (area * 10);
     const y = yieldKgHa / area;
-    const wts = keys.map(k => S.data.zones[k].wt.slice(0, i + 1));
+    const wts = keys.map(k => S.data.zones[k].wt_meas.slice(0, i + 1));
     const ece = keys.map(k => S.data.zones[k].ece_est[i]);
     return {
-      irrMm, m3, yieldKgDa: y / 10, rel: y / CROP.ymax, dpMm: dpMm / area,
+      irrMm, m3, yieldKgDa: y / 10, rel: y / crop.y_max, dpMm: dpMm / area,
       wp: m3 > 0 ? (y * area) / m3 : null, stressDays: stress / keys.length,
-      wtNow: keys.reduce((a, k) => a + S.data.zones[k].wt[i], 0) / keys.length,
+      wtNow: keys.reduce((a, k) => a + S.data.zones[k].wt_meas[i], 0) / keys.length,
       wtMin: Math.min(...wts.flat()), eceMax: Math.max(...ece), events, rejected
     };
   }
@@ -151,8 +141,11 @@
     if (!parts.length) {
       sentence = 'Bugün sulama yok.';
       const nxt = nextPlanned(i);
-      sub = nxt ? `Sonraki sulama: ${dative(nxt.z.name)} ${nxt.k === 1 ? 'yarın' : nxt.k + ' gün sonra'}, ${fmt(nxt.g)} mm.`
-        : 'Parsellerde yeterli su var.';
+      const dry = S.zones.filter(z => { const s = zoneAt(z.key, i); return s.dr >= s.raw; }).map(z => z.name);
+      sub = d.das[i] >= S.meta.crop.irrigation_end ? 'Hasat öncesi sulama dönemi kapandı.'
+        : nxt ? `Sonraki sulama: ${dative(nxt.z.name)} ${nxt.k === 1 ? 'yarın' : nxt.k + ' gün sonra'}, ${fmt(nxt.g)} mm.`
+        : dry.length ? `Stres sınırının altında: ${dry.join(', ')}.` : 'Hiçbir parsel stres sınırının altında değil.';
+      if (cap <= 0 && S.strategy !== 'geleneksel') sub = `Su teslimi yok. ${sub}`;
     } else {
       const list = parts.map(p => `${dative(p.z.name)} ${fmt(p.g)} mm`);
       const joined = list.length > 1 ? list.slice(0, -1).join(', ') + ' ve ' + list[list.length - 1] : list[0];
@@ -202,8 +195,7 @@
   function profileSvg(zi) {
     const H = 210, W = 112, maxD = 3.5;
     const y = m => 12 + (Math.min(m, maxD) / maxD) * (H - 22);
-    const zr = zi.zr || 0.3, wt = zi.wt;
-    const probes = (zi.probes || []).map((v, k) => ({ depth: [0.2, 0.4, 0.6][k], v, flag: (zi.flags || [])[k] }));
+    const zr = zi.zr || 0.3, wt = zi.wt, probes = zi.probes;
     let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Toprak profili: kök derinliği ${fmt(zr, 2)} metre, taban suyu ${fmt(wt, 1)} metre">`;
     s += `<rect x="4" y="${y(0)}" width="34" height="${y(zr) - y(0)}" fill="var(--soil)" fill-opacity="0.34" rx="2"/>`;
     s += `<rect x="4" y="${y(zr)}" width="34" height="${Math.max(0, y(1.2) - y(zr))}" fill="var(--soil)" fill-opacity="0.15"/>`;
@@ -218,12 +210,12 @@
     probes.forEach(p => {
       const cy = y(p.depth);
       if (p.v == null) s += `<circle cx="38" cy="${cy}" r="3.5" fill="var(--surface)" stroke="var(--muted-dot)" stroke-width="1.5"/>`;
-      else if (p.flag === 'spike') s += `<circle cx="38" cy="${cy}" r="4" fill="var(--critical)" stroke="var(--surface)" stroke-width="1.5"/>`;
+      else if (p.flag === 'rejected') s += `<circle cx="38" cy="${cy}" r="4" fill="var(--critical)" stroke="var(--surface)" stroke-width="1.5"/>`;
       else s += `<circle cx="38" cy="${cy}" r="4" fill="var(--ink-2)" stroke="var(--surface)" stroke-width="1.5"/>`;
     });
     s += `<text x="48" y="${y(zr) + 4}" font-size="10.5" fill="var(--ink-2)">kök ${fmt(zr, 2)} m</text>`;
     if (wt < maxD) s += `<text x="48" y="${Math.min(H - 4, Math.max(y(zr) + 18, y(wt) + 4))}" font-size="10.5" fill="var(--ink-2)">taban suyu</text><text x="48" y="${Math.min(H - 4, Math.max(y(zr) + 18, y(wt) + 4)) + 12}" font-size="10.5" fill="var(--ink-2)">${fmt(wt, 1)} m</text>`;
-    s += `<text x="48" y="${y(0.4) + 4}" font-size="10.5" fill="var(--ink-2)">sondalar</text>`;
+    if (probes.length) s += `<text x="48" y="${y(probes[probes.length >> 1].depth) + 4}" font-size="10.5" fill="var(--ink-2)">sondalar</text>`;
     s += '</svg>';
     return s;
   }
@@ -246,6 +238,7 @@
   }
 
   function renderZones(i) {
+    const crop = S.meta.crop;
     const fc = S.data.forecasts[i] || [];
     const et0f = fc.length ? fc.reduce((a, f) => a + f.et0, 0) / fc.length : S.data.days.et0[i];
     const html = S.zones.map(z => {
@@ -255,20 +248,19 @@
       let stressTxt;
       if (zi.dr >= zi.raw) stressTxt = status('warning', 'Stres sınırının altında');
       else {
-        const days = (zi.raw - zi.dr) / etcF;
-        stressTxt = days > 14 ? 'Stres sınırına iki haftadan fazla var' : `Sulanmazsa yaklaşık ${fmt(days)} gün sonra stres başlar`;
+        const days = Math.round((zi.raw - zi.dr) / etcF);
+        stressTxt = days > 14 ? 'Stres sınırına iki haftadan fazla var' : days < 1 ? 'Sulanmazsa stres bugün başlar' : `Sulanmazsa yaklaşık ${fmt(days)} gün sonra stres başlar`;
       }
-      const act = zi.gross > 0.05 ? `<span class="action go">Bugün ${fmt(zi.gross)} mm sula</span>`
+      const act = zi.gross > 0.05 ? `<span class="action go">Bugün ${fmt(zi.gross)} mm sula (${fmt(zi.gross * z.area_ha * 10)} m³)</span>`
         : '<span class="action wait">Bugün bekle</span>';
-      const flags = zi.flags || [];
-      const missing = flags.filter(f => f === 'missing').length;
-      const spikes = flags.filter(f => f === 'spike').length;
-      const okN = flags.length - missing - spikes;
+      const n = zi.probes.length;
+      const missing = zi.probes.filter(p => p.flag === 'missing').length;
+      const rejected = zi.probes.filter(p => p.flag === 'rejected').length;
       let sensor;
-      if (spikes) sensor = status('critical', `${spikes} sonda hatalı okudu, yok sayıldı`);
-      else if (missing) sensor = status('warning', `${okN}/${flags.length} sonda veri gönderdi`);
-      else sensor = status('good', `${flags.length}/${flags.length} sonda çalışıyor`);
-      const eceKind = zi.eceEst >= CROP.eceTh ? 'critical' : zi.eceEst >= 5.5 ? 'warning' : 'good';
+      if (rejected) sensor = status('critical', `${rejected} sonda tutarsız okudu, ikiz yok saydı`);
+      else if (missing) sensor = status('warning', `${n - missing}/${n} sonda veri gönderdi`);
+      else sensor = status('good', `${n}/${n} sonda çalışıyor`);
+      const eceKind = zi.ece >= crop.ece_threshold ? 'critical' : zi.ece >= crop.ece_warning ? 'warning' : 'good';
       return `<article class="zone" aria-label="${z.name}">
         <header><h3>${z.name}</h3><span>${z.soil}, ${fmt(z.area_ha)} ha</span></header>
         <div class="profile">${profileSvg(zi)}</div>
@@ -280,7 +272,7 @@
           ${act}
           <ul class="facts">
             <li>${sensor}</li>
-            <li>${status(eceKind, `Tuzluluk <b>${fmt(zi.eceEst, 1)} dS/m</b> (eşik 7,7)`)}</li>
+            <li>${status(eceKind, `Tuzluluk <b>${fmt(zi.ece, 1)} dS/m</b> (eşik ${fmt(crop.ece_threshold, 1)})`)}</li>
             <li>Öğrenilen bitki katsayısı çarpanı <b>${fmt(zi.kc, 2)}</b></li>
             <li>Taban suyu <b>${fmt(zi.wt, 1)} m</b> derinde</li>
           </ul>
@@ -294,12 +286,17 @@
   function renderPlan(i) {
     const plan = S.data.plans[i];
     const fc = S.data.forecasts[i] || [];
+    $('#plan-lede').hidden = !plan;
     if (!plan) {
+      $('#h-plan').textContent = 'Sulama planı';
       const g = S.zones.map(z => `${z.name}: ${fmt(S.data.zones[z.key].gross[i])} mm`).join(', ');
-      $('#plan').innerHTML = `<div class="empty">${STRATEGY_LABELS[S.strategy] || S.strategy} ileriye dönük plan üretmez; kararı günü gününe verir. Bugün: ${g}.</div>`;
+      const why = S.data.days.das[i] >= S.meta.crop.irrigation_end ? 'Hasat öncesi sulama dönemi kapandı; bu sezon için yeni plan yok.'
+        : `${strategyLabel(S.strategy)} ileriye dönük plan üretmez; kararı günü gününe verir. Bugün: ${g}.`;
+      $('#plan').innerHTML = `<div class="empty">${why}</div>`;
       return;
     }
     const h = plan[0].length;
+    $('#h-plan').textContent = `${h} günlük sulama planı`;
     const maxMm = Math.max(25, ...plan.flat());
     const head = fc.slice(0, h).map((f, k) => {
       const dt = parseDate(f.date);
@@ -332,30 +329,43 @@
   /* ---------------------------------------------------------------- KPIs */
   function renderKpis(i) {
     const m = seasonMetrics(i);
-    const seasonClosed = S.data.days.das[i] >= 165;
+    const seasonClosed = S.data.days.das[i] >= S.meta.crop.irrigation_end;
     const items = [
       ['Toplam sulama', `${fmt(m.irrMm)}<small>mm</small>`, `${fmt(m.m3)} m³; parsel başına ${fmt(m.events / S.zones.length)} sulama`],
       ['Tahmini kütlü verim', `${fmt(m.yieldKgDa)}<small>kg/da</small>`, `potansiyelin %${fmt(100 * m.rel)}${poss(100 * m.rel)}`],
-      ['Derine sızan su', `${fmt(m.dpMm)}<small>mm</small>`, 'taban suyunu besleyen kayıp'],
+      ['Derine sızan su', `${fmt(m.dpMm)}<small>mm</small>`, 'tahmin; taban suyunu besleyen kayıp'],
       seasonClosed ? ['Su verimliliği', `${fmt(m.wp, 2)}<small>kg/m³</small>`, 'kütlü pamuk / sulama suyu']
         : ['Su verimliliği', '<small>sezon sonunda</small>', 'sulama bitince hesaplanır'],
-      ['Stresli gün', `${fmt(m.stressDays)}<small>gün</small>`, 'parsel ortalaması'],
-      ['Taban suyu', `${fmt(m.wtNow, 1)}<small>m</small>`, `sezonun en sığı ${fmt(m.wtMin, 1)} m`],
-      ['En yüksek tuzluluk', `${fmt(m.eceMax, 1)}<small>dS/m</small>`, 'pamuk eşiği 7,7 dS/m'],
-      ['Reddedilen okuma', `${fmt(m.rejected)}`, 'hatalı sonda değeri, yok sayıldı']
+      ['Stresli gün', `${fmt(m.stressDays)}<small>gün</small>`, 'tahmin; parsel ortalaması'],
+      ['Taban suyu', `${fmt(m.wtNow, 1)}<small>m</small>`, `piyezometre; sezonun en sığı ${fmt(m.wtMin, 1)} m`],
+      ['En yüksek tuzluluk', `${fmt(m.eceMax, 1)}<small>dS/m</small>`, `tahmin; pamuk eşiği ${fmt(S.meta.crop.ece_threshold, 1)} dS/m`],
+      ['Reddedilen okuma', `${fmt(m.rejected)}`, 'tahminle çelişen sonda değeri; ikiz yok saydı']
     ];
     $('#kpis').innerHTML = items.map(([k, v, n]) => `<div class="kpi"><dt>${k}</dt><dd>${v}</dd><div class="note">${n}</div></div>`).join('');
   }
 
   /* -------------------------------------------------------------- charts */
+  // rows: [color, label, value]; x and y in viewport coordinates, minTop keeps the box below the card's top edge
+  function showTip(x, y, title, rows, minTop = 0) {
+    const tip = $('#tip');
+    tip.innerHTML = `<div class="t">${title}</div>` + rows.map(([c, l, v]) =>
+      `<div class="r"><span>${c ? `<i style="background:${c}"></i>` : ''}${l}</span><b>${v}</b></div>`).join('');
+    tip.classList.add('on');
+    const w = tip.offsetWidth, left = x + 14 + w > window.innerWidth ? x - 14 - w : x + 14;
+    tip.style.left = `${Math.max(4, left) + window.scrollX}px`;
+    tip.style.top = `${Math.max(minTop, y - 40) + window.scrollY}px`;
+  }
+  const hideTip = () => $('#tip').classList.remove('on');
+
   function timeChart(el, o) {
-    const W = Math.max(280, el.clientWidth || 600), H = o.height || 220;
+    const W = Math.max(280, o.width || 600), H = o.height || 220;
     const pad = { l: 40, r: o.padR || 16, t: 10, b: 24 };
     const N = Math.max(o.total, 2);
     const step = (W - pad.l - pad.r) / (N - 1);
-    const X = k => pad.l + k * step;
+    const px1 = v => Math.round(v * 10) / 10; // 0.1 px is enough and keeps the SVG text short
+    const X = k => px1(pad.l + k * step);
     const [y0, y1] = o.y.domain;
-    const Y = v => o.y.invert ? pad.t + (v - y0) / (y1 - y0) * (H - pad.t - pad.b) : H - pad.b - (v - y0) / (y1 - y0) * (H - pad.t - pad.b);
+    const Y = v => px1(o.y.invert ? pad.t + (v - y0) / (y1 - y0) * (H - pad.t - pad.b) : H - pad.b - (v - y0) / (y1 - y0) * (H - pad.t - pad.b));
     const last = o.last;
     let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${o.label}">`;
     o.y.ticks.forEach(v => {
@@ -430,22 +440,16 @@
     s += `<rect class="hit" x="${pad.l}" y="${pad.t}" width="${W - pad.l - pad.r}" height="${H - pad.t - pad.b}" fill="transparent"/>`;
     s += '</svg>';
     el.innerHTML = s;
-    const svg = el.querySelector('svg'), xh = svg.querySelector('.xh'), tip = $('#tip');
+    const svg = el.querySelector('svg'), xh = svg.querySelector('.xh');
     const move = ev => {
       const r = svg.getBoundingClientRect();
       const px = (ev.clientX - r.left) * (W / r.width);
       const k = Math.max(0, Math.min(last, Math.round((px - pad.l) / step)));
       if (last < 0) return;
       xh.setAttribute('x1', X(k)); xh.setAttribute('x2', X(k)); xh.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<div class="t">${longDate(dates[k])}</div>` + o.tooltip(k).map(([c, l, v]) =>
-        `<div class="r"><span>${c ? `<i style="background:${c}"></i>` : ''}${l}</span><b>${v}</b></div>`).join('');
-      tip.classList.add('on');
-      const card = el.closest('.chart-card').getBoundingClientRect();
-      const tx = ev.clientX + 14 + 180 > window.innerWidth ? ev.clientX - 194 : ev.clientX + 14;
-      tip.style.left = `${tx + window.scrollX}px`;
-      tip.style.top = `${Math.max(card.top, ev.clientY - 40) + window.scrollY}px`;
+      showTip(ev.clientX, ev.clientY, longDate(dates[k]), o.tooltip(k), el.closest('.chart-card').getBoundingClientRect().top);
     };
-    const leave = () => { xh.setAttribute('visibility', 'hidden'); tip.classList.remove('on'); };
+    const leave = () => { xh.setAttribute('visibility', 'hidden'); hideTip(); };
     const hit = svg.querySelector('.hit');
     hit.addEventListener('pointermove', move);
     hit.addEventListener('pointerdown', move);
@@ -456,11 +460,29 @@
     const d = parseDate(iso); d.setDate(d.getDate() + k);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
+  function niceStep(raw) {
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    return [1, 2, 2.5, 5, 10].map(m => m * mag).find(m => m >= raw) || raw;
+  }
   function niceTicks(max, n = 4) {
-    const raw = max / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
-    const stepv = [1, 2, 2.5, 5, 10].map(m => m * mag).find(m => m >= raw) || raw;
+    const stepv = niceStep(max / n);
     const out = []; for (let v = 0; v <= max + 1e-9; v += stepv) out.push(+v.toFixed(6));
     return out;
+  }
+  function ticksAround(values, n) { // from the tick below the smallest value to the tick above the largest
+    const lo = Math.min(...values), hi = Math.max(...values), stepv = niceStep((hi - lo || 1) / n);
+    const out = []; for (let k = Math.floor(lo / stepv); k <= Math.ceil(hi / stepv); k++) out.push(+(k * stepv).toFixed(6));
+    return out;
+  }
+  // items: [id, label].  The buttons stay, and keep the keyboard focus, while the choices are the same.
+  function segmented(el, items, selected, pick) {
+    const sig = items.flat().join('|');
+    if (el.dataset.sig !== sig) {
+      el.dataset.sig = sig;
+      el.innerHTML = items.map(([id, label]) => `<button type="button" data-id="${id}">${label}</button>`).join('');
+      el.onclick = ev => { const b = ev.target.closest('button'); if (b) pick(b.dataset.id); };
+    }
+    el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === selected)));
   }
   function legend(el, items) {
     el.innerHTML = items.map(([c, l, k]) => `<span><i class="${k || ''}" style="background:${c}"></i>${l}</span>`).join('');
@@ -470,17 +492,19 @@
     const z = S.zoneSel || S.zones[0].key;
     const c = S.data.zones[z], d = S.data.days;
     const total = S.total || nDays();
-    const taw = c.taw.map(v => v || 1);
+    // All widths are read before anything is drawn: a read after a write makes the browser redo the layout.
+    const [wWater, wFlux, wWt, wEce] = ['#ch-water', '#ch-flux', '#ch-wt', '#ch-ece'].map(q => $(q).clientWidth);
+    const taw = c.taw_est.map(v => v || 1);
     const aw = c.dr_est.map((v, k) => 100 * (1 - v / taw[k]));
     const lo = c.dr_est.map((v, k) => Math.max(0, 100 * (1 - (v + c.dr_sd[k]) / taw[k])));
     const hi = c.dr_est.map((v, k) => Math.min(100, 100 * (1 - (v - c.dr_sd[k]) / taw[k])));
     const raw = c.dr_raw.map((v, k) => v == null ? null : Math.max(0, Math.min(100, 100 * (1 - v / taw[k]))));
-    const truth = c.dr_true.map((v, k) => 100 * (1 - v / taw[k]));
-    const stressL = c.raw.map((v, k) => 100 * (1 - v / taw[k]));
+    const truth = c.dr_true.map((v, k) => 100 * (1 - v / (c.taw[k] || 1)));
+    const stressL = c.raw_est.map((v, k) => 100 * (1 - v / taw[k]));
     const col = { est: 'var(--series-1)', raw: 'var(--muted-dot)', truth: 'var(--truth)', aqua: 'var(--series-aqua)' };
     legend($('#lg-water'), [[col.est, 'Damla tahmini'], [col.raw, 'Ham sensör', 'dot'], [col.truth, 'Gerçek (simülasyon)']]);
     timeChart($('#ch-water'), {
-      label: 'Kullanılabilir su yüzdesi', dates: d.date, total, last: i, height: 240,
+      label: 'Kullanılabilir su yüzdesi', dates: d.date, total, last: i, width: wWater, height: 240,
       y: { domain: [0, 100], ticks: [0, 25, 50, 75, 100], fmt: v => `%${v}` },
       layers: [
         { type: 'band', lo, hi, color: col.est, opacity: 0.13 },
@@ -495,37 +519,97 @@
         [col.truth, 'Gerçek', `%${fmt(truth[k])}`], ['', 'Stres sınırı', `%${fmt(stressL[k])}`],
         ['', 'Sulama', `${fmt(c.gross[k])} mm`]]
     });
-    const capV = Math.max(30, 1.4 * Math.max(...c.etc.slice(0, i + 1), 1));
-    legend($('#lg-flux'), [[col.est, 'Sulama (brüt)', 'box'], [col.aqua, 'Yağış', 'box'], ['var(--ink-2)', 'Bitki su ihtiyacı (ETc)']]);
+    const capV = Math.max(30, 1.4 * Math.max(...c.etc_est.slice(0, i + 1), 1));
+    legend($('#lg-flux'), [[col.est, 'Sulama (brüt)', 'box'], [col.aqua, 'Yağış', 'box'], ['var(--ink-2)', 'Bitki su ihtiyacı (ETc, tahmin)']]);
     timeChart($('#ch-flux'), {
-      label: 'Günlük sulama, yağış ve ETc', dates: d.date, total, last: i, height: 200,
+      label: 'Günlük sulama, yağış ve ETc', dates: d.date, total, last: i, width: wFlux, height: 200,
       y: { domain: [0, capV], ticks: niceTicks(capV), fmt: v => fmt(v) },
       layers: [
         { type: 'bars', values: d.rain, color: col.aqua },
         { type: 'bars', values: c.gross, color: col.est },
-        { type: 'line', values: c.etc, color: 'var(--ink-2)', width: 1.6 }
+        { type: 'line', values: c.etc_est, color: 'var(--ink-2)', width: 1.6 }
       ],
       tooltip: k => [[col.est, 'Sulama', `${fmt(c.gross[k], 1)} mm`], [col.aqua, 'Yağış', `${fmt(d.rain[k], 1)} mm`],
-        ['var(--ink-2)', 'ETc', `${fmt(c.etc[k], 1)} mm`], ['', 'Derine sızma', `${fmt(c.dp[k], 1)} mm`]]
+        ['var(--ink-2)', 'ETc', `${fmt(c.etc_est[k], 1)} mm`], ['', 'Derine sızma (tahmin)', `${fmt(c.dp_est[k], 1)} mm`]]
     });
-    const wtMax = Math.max(3.5, ...c.wt.slice(0, i + 1));
+    const wtMax = Math.max(3.5, ...c.wt_meas.slice(0, i + 1));
     timeChart($('#ch-wt'), {
-      label: 'Taban suyu derinliği', dates: d.date, total, last: i, height: 180,
+      label: 'Taban suyu derinliği', dates: d.date, total, last: i, width: wWt, height: 180,
       y: { domain: [0, Math.ceil(wtMax)], ticks: niceTicks(Math.ceil(wtMax), 3), fmt: v => `${fmt(v, 1)} m`, invert: true },
-      layers: [{ type: 'line', values: c.wt, color: col.est, width: 2 }],
+      layers: [{ type: 'line', values: c.wt_meas, color: col.est, width: 2 }],
       refs: [{ values: c.zr, label: 'kök derinliği' }],
-      endDots: [{ values: c.wt, color: col.est }],
-      tooltip: k => [[col.est, 'Taban suyu', `${fmt(c.wt[k], 2)} m`], ['', 'Kök derinliği', `${fmt(c.zr[k], 2)} m`]]
+      endDots: [{ values: c.wt_meas, color: col.est }],
+      tooltip: k => [[col.est, 'Taban suyu', `${fmt(c.wt_meas[k], 2)} m`], ['', 'Kök derinliği', `${fmt(c.zr[k], 2)} m`]]
     });
     const eMax = Math.max(9, ...c.ece.slice(0, i + 1)) * 1.05;
     legend($('#lg-ece'), [[col.est, 'Damla tahmini'], [col.truth, 'Gerçek (simülasyon)']]);
     timeChart($('#ch-ece'), {
-      label: 'Kök bölgesi tuzluluğu', dates: d.date, total, last: i, height: 180,
+      label: 'Kök bölgesi tuzluluğu', dates: d.date, total, last: i, width: wEce, height: 180,
       y: { domain: [0, eMax], ticks: niceTicks(eMax, 3), fmt: v => fmt(v) },
       layers: [{ type: 'line', values: c.ece, color: col.truth, width: 1.3, opacity: 0.75 },
         { type: 'line', values: c.ece_est, color: col.est, width: 2 }],
-      refs: [{ y: CROP.eceTh, label: 'pamuk eşiği 7,7' }],
+      refs: [{ y: S.meta.crop.ece_threshold, label: `pamuk eşiği ${fmt(S.meta.crop.ece_threshold, 1)}` }],
       tooltip: k => [[col.est, 'Tahmin', `${fmt(c.ece_est[k], 2)} dS/m`], [col.truth, 'Gerçek', `${fmt(c.ece[k], 2)} dS/m`]]
+    });
+  }
+
+  // Points and curves on two value axes, for example yield against water.  The nearest mark answers the pointer;
+  // with the keyboard, the arrow keys walk from mark to mark.
+  // series: {name, color, curve, square, r, points: [{x, y, title, rows}]}
+  function xyChart(el, o) {
+    hideTip();
+    const W = Math.max(280, el.clientWidth || 600), H = o.height || 330, pad = { l: 40, r: 18, t: 40, b: 42 };
+    const marks = o.series.flatMap(s => s.points.map(p => ({ ...p, color: s.color })));
+    const xt = ticksAround(marks.map(m => m.x), W < 480 ? 3 : 6), yt = ticksAround(marks.map(m => m.y), 5);
+    const axis = (t, a, b) => v => Math.round(10 * (a + (b - a) * (v - t[0]) / (t[t.length - 1] - t[0]))) / 10;
+    const X = axis(xt, pad.l, W - pad.r), Y = axis(yt, H - pad.b, pad.t);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" tabindex="0" role="img" aria-label="${o.label}">`;
+    yt.forEach(v => {
+      s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--hair)"/>`;
+      s += `<text x="${pad.l - 6}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="var(--ink-2)">${fmt(v)}</text>`;
+    });
+    xt.forEach(v => {
+      s += `<line x1="${X(v)}" x2="${X(v)}" y1="${H - pad.b}" y2="${H - pad.b + 4}" stroke="var(--axis)"/>`;
+      s += `<text x="${X(v)}" y="${H - pad.b + 17}" font-size="11" text-anchor="middle" fill="var(--ink-2)">${fmt(v)}</text>`;
+    });
+    s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" stroke="var(--axis)"/>`;
+    s += `<text x="0" y="11" font-size="11" fill="var(--ink-2)">${o.y}</text>`;
+    s += `<text x="${W - pad.r}" y="${H - 6}" font-size="11" text-anchor="end" fill="var(--ink-2)">${o.x}</text>`;
+    o.series.filter(q => q.curve).forEach(q => {
+      s += `<path d="M${q.points.map(p => `${X(p.x)},${Y(p.y)}`).join('L')}" fill="none" stroke="${q.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    });
+    o.series.forEach(q => q.points.forEach(p => {
+      const x = X(p.x), y = Y(p.y), r = q.r || 4;
+      s += q.square ? `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="2" fill="${q.color}" stroke="var(--surface)" stroke-width="2"/>`
+        : `<circle cx="${x}" cy="${y}" r="${r}" fill="${q.color}" stroke="var(--surface)" stroke-width="2"/>`;
+    }));
+    o.series.filter(q => !q.curve).forEach(q => { // the curves lie too close together for labels; the legend names them
+      s += `<text x="${X(q.points[0].x) - 9}" y="${Y(q.points[0].y) - 11}" font-size="12" font-weight="600" text-anchor="end" fill="var(--ink)" stroke="var(--surface)" stroke-width="3" paint-order="stroke">${q.name}</text>`;
+    });
+    s += '<circle class="ring" r="9" fill="none" stroke="var(--ink)" stroke-width="1.5" visibility="hidden"/></svg>';
+    el.innerHTML = s;
+    const svg = el.querySelector('svg'), ring = svg.querySelector('.ring');
+    let cur = 0;
+    const hide = () => { ring.setAttribute('visibility', 'hidden'); hideTip(); };
+    const show = k => {
+      const m = marks[cur = k], box = svg.getBoundingClientRect(), q = box.width / W;
+      ring.setAttribute('cx', X(m.x)); ring.setAttribute('cy', Y(m.y)); ring.setAttribute('visibility', 'visible');
+      showTip(box.left + X(m.x) * q, box.top + Y(m.y) * q, m.title, m.rows);
+    };
+    const nearest = ev => {
+      const box = svg.getBoundingClientRect(), q = W / box.width;
+      const d = marks.map(m => Math.hypot(X(m.x) - (ev.clientX - box.left) * q, Y(m.y) - (ev.clientY - box.top) * q));
+      const k = d.indexOf(Math.min(...d));
+      if (d[k] < 40) show(k); else hide();
+    };
+    svg.addEventListener('pointermove', nearest);
+    svg.addEventListener('pointerdown', nearest);
+    svg.addEventListener('pointerleave', hide);
+    svg.addEventListener('blur', hide);
+    svg.addEventListener('focus', () => { if (svg.matches(':focus-visible')) show(cur); });
+    svg.addEventListener('keydown', ev => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+      if (step) { ev.preventDefault(); show((cur + step + marks.length) % marks.length); }
     });
   }
 
@@ -559,18 +643,65 @@
     el.innerHTML = s + '</svg>';
   }
 
+  const RIVAL_SCENARIOS = { // experiment E5: button, table row
+    temel: ['Temel', 'Temel: su her gün, pompa 1.500 m³/gün'],
+    teslim_5_7: ['5 gün su', 'Su haftada 5 gün'],
+    kapasite_1000: ['Zayıf pompa', 'Pompa 1.000 m³/gün'],
+    akcakale: ['Akçakale', 'Akçakale: daha sıcak ve kurak']
+  };
+  const RIVAL_RULES = {
+    takvim: { name: 'Takvim', than: 'Takvime göre', color: 'var(--ink)', square: true, setting: v => `×${fmt(v, 2)}` },
+    esik_sonda: { name: 'Eşik, ham sonda', than: 'Ham sondalı eşiğe göre', color: 'var(--series-orange)', setting: v => `%${fmt(100 * v)}` },
+    esik_ikiz: { name: 'Eşik, dijital ikiz', than: 'İkizli eşiğe göre', color: 'var(--series-aqua)', setting: v => `%${fmt(100 * v)}` }
+  };
+
+  /** Damla against rules tuned to ten settings each: what does everyone get out of the same water? */
+  function renderRival() {
+    const sc = (S.experiments && S.experiments.e5_rival || {}).scenarios;
+    $('#rival').hidden = !sc;
+    if (!sc) return;
+    const keys = Object.keys(RIVAL_SCENARIOS).filter(k => sc[k]), rules = Object.keys(RIVAL_RULES);
+    segmented($('#rival-seg'), keys.map(k => [k, RIVAL_SCENARIOS[k][0]]), S.rival, k => { S.rival = k; renderRival(); });
+    const cur = sc[S.rival];
+    const point = (title, r, extra = []) => ({
+      x: r.irrigation_mm, y: r.yield_kg_ha / 10, title,
+      rows: [...extra, ['', 'Sulama', `${fmt(r.irrigation_mm)} mm`], ['', 'Verim', `${fmt(r.yield_kg_ha / 10, 1)} kg/da`],
+        ['', 'Derine sızma', `${fmt(r.deep_percolation_mm)} mm`], ['', 'Stresli gün', fmt(r.stress_days, 1)]]
+    });
+    const series = rules.map(k => {
+      const R = RIVAL_RULES[k];
+      return { ...R, curve: true, points: cur.rules[k].curve.map(r => point(R.name, r, [['', 'Ayar', R.setting(r.setting)]])) };
+    });
+    series.push({ name: 'Damla', color: 'var(--series-1)', r: 7, points: [point('Damla', cur.damla)] });
+    legend($('#lg-rival'), series.map(q => [q.color, q.name, q.curve ? '' : 'dot']).reverse());
+    $('#rival-sub').textContent = `${RIVAL_SCENARIOS[S.rival][1]}. ${cur.n} sezonun ortalaması; eksenler sıfırdan başlamaz.`;
+    xyChart($('#ch-rival'), { label: 'Sezonluk sulamaya karşı kütlü verim: ayarı değiştirilen üç kuralın eğrileri ve Damla. Değerler aşağıdaki tabloda.',
+      x: 'Sezonluk brüt sulama, mm', y: 'Kütlü verim, kg/da', series });
+    const row = (name, r, setting = '–') => `<tr><td>${name}</td><td>${setting}</td><td>${fmt(r.irrigation_mm)}</td><td>${fmt(r.yield_kg_ha / 10, 1)}</td><td>${fmt(r.deep_percolation_mm)}</td><td>${fmt(r.stress_days, 1)}</td></tr>`;
+    $('#rival-points').innerHTML = '<thead><tr><th>Strateji</th><th>Ayar</th><th>Sulama, mm</th><th>Verim, kg/da</th><th>Derine sızma, mm</th><th>Stresli gün</th></tr></thead><tbody>'
+      + row('Damla', cur.damla) + rules.map(k => cur.rules[k].curve.map(r => row(RIVAL_RULES[k].name, r, RIVAL_RULES[k].setting(r.setting))).join('')).join('') + '</tbody>';
+    const gain = (k, d) => `<td class="${d.holm_p >= 0.05 || (d.ci_lo <= 0 && d.ci_hi >= 0) ? 'unclear' : ''}">${d.mean_diff > 0 ? '+' : ''}${fmt(d.mean_diff / 10, 1)}<span class="ci">${fmt(d.ci_lo / 10, 1)} ile ${fmt(d.ci_hi / 10, 1)}</span><span class="ci">ayar ${RIVAL_RULES[k].setting(d.setting)}</span></td>`;
+    $('#rival-table').innerHTML = `<thead><tr><th>Koşul</th><th>Damla: sulama, mm</th><th>Damla: verim, kg/da</th>${rules.map(k => `<th>${RIVAL_RULES[k].than}, kg/da</th>`).join('')}</tr></thead><tbody>`
+      + keys.map(k => `<tr class="${k === S.rival ? 'me' : ''}"><td>${RIVAL_SCENARIOS[k][1]}</td><td>${fmt(sc[k].damla.irrigation_mm)}</td><td>${fmt(sc[k].damla.yield_kg_ha / 10, 1)}</td>${rules.map(r => gain(r, sc[k].rules[r].same_water)).join('')}</tr>`).join('') + '</tbody>';
+  }
+
+  let compareDrawn = ''; // nothing here changes from day to day, so draw it again only when one of these does
   function renderCompare() {
     const ex = S.experiments && S.experiments.e1_summary;
+    const sig = [!!S.experiments, !!ex, S.strategy, $('#view-compare').clientWidth].join();
+    if (sig === compareDrawn) return;
+    compareDrawn = sig;
+    renderRival();
     if (!ex) {
-      $('#cmp-lede').textContent = 'Deney sonuçları bulunamadı. Önce scripts/run_experiments.py çalıştırın.';
+      $('#cmp-lede').textContent = S.experiments ? 'Deney sonuçları bulunamadı. Önce scripts/run_experiments.py çalıştırın.' : 'Deney sonuçları yükleniyor.';
       return;
     }
     const by = ex.by_strategy;
     const keys = STRATEGY_ORDER.filter(k => by[k]);
     const g = (k, m) => by[k][m] || {};
-    hbar($('#ch-cmp-water'), keys.map(k => ({ key: k, label: STRATEGY_LABELS[k], v: g(k, 'irrigation_mm').mean, lo: g(k, 'irrigation_mm').ci_lo, hi: g(k, 'irrigation_mm').ci_hi })),
+    hbar($('#ch-cmp-water'), keys.map(k => ({ key: k, label: strategyLabel(k), v: g(k, 'irrigation_mm').mean, lo: g(k, 'irrigation_mm').ci_lo, hi: g(k, 'irrigation_mm').ci_hi })),
       { label: 'Stratejilere göre sezonluk sulama', fmt: v => `${fmt(v)} mm`, ticks: [0, 500, 1000, 1500, 2000] });
-    hbar($('#ch-cmp-yield'), keys.map(k => ({ key: k, label: STRATEGY_LABELS[k], v: g(k, 'yield_kg_ha').mean / 10, lo: g(k, 'yield_kg_ha').ci_lo / 10, hi: g(k, 'yield_kg_ha').ci_hi / 10 })),
+    hbar($('#ch-cmp-yield'), keys.map(k => ({ key: k, label: strategyLabel(k), v: g(k, 'yield_kg_ha').mean / 10, lo: g(k, 'yield_kg_ha').ci_lo / 10, hi: g(k, 'yield_kg_ha').ci_hi / 10 })),
       { label: 'Stratejilere göre verim', fmt: v => `${fmt(v, 1)} kg/da`, dots: true, min: 540, ticks: [540, 560, 580, 600] });
     const cell = (k, m, d = 0, scale = 1) => {
       const x = g(k, m);
@@ -578,31 +709,38 @@
       return `<td>${fmt(x.mean * scale, d)}<span class="ci">${fmt(x.ci_lo * scale, d)}–${fmt(x.ci_hi * scale, d)}</span></td>`;
     };
     $('#cmp-table').innerHTML = `<thead><tr><th>Strateji</th><th>Sulama, mm</th><th>Verim, kg/da</th><th>Derine sızma, mm</th><th>Su verimliliği, kg/m³</th><th>Stresli gün</th><th>Sulama sayısı</th></tr></thead><tbody>` +
-      keys.map(k => `<tr class="${k === S.strategy ? 'me' : ''}"><td>${STRATEGY_LABELS[k]}</td>${cell(k, 'irrigation_mm')}${cell(k, 'yield_kg_ha', 0, 0.1)}${cell(k, 'deep_percolation_mm')}${cell(k, 'irrigation_water_productivity', 2)}${cell(k, 'stress_days', 1)}${cell(k, 'events')}</tr>`).join('') + '</tbody>';
+      keys.map(k => `<tr class="${k === S.strategy ? 'me' : ''}"><td>${strategyLabel(k)}</td>${cell(k, 'irrigation_mm')}${cell(k, 'yield_kg_ha', 0, 0.1)}${cell(k, 'deep_percolation_mm')}${cell(k, 'irrigation_water_productivity', 2)}${cell(k, 'stress_days', 1)}${cell(k, 'events')}</tr>`).join('') + '</tbody>';
     $('#cmp-lede').textContent = `Aynı ${by[keys[0]].n} hava yılı ve aynı tarla her stratejiyle ayrı ayrı simüle edildi. Değerler ortalama; küçük yazı %95 güven aralığı.`;
   }
 
   /* -------------------------------------------------------------- render */
   function render() {
     const i = S.cursor;
-    if (!S.data || i < 0) {
+    $('#play').textContent = S.running ? 'Duraklat' : 'Oynat';
+    $('#step').disabled = S.cursor >= (S.total || nDays()) - 1 && S.mode === 'demo';
+    if (S.tab === 'compare') renderCompare();
+    if (!S.data || i < 0) { // before the first day, also after a reset: nothing of the last season may stay
       $('#decision').innerHTML = '<p class="sentence">Sezon henüz başlamadı.</p><p class="sub">Oynat\'a basın; her gün sabah sensörler okunur ve sulama kararı verilir.</p>';
-      $('#zones').innerHTML = ''; $('#plan').innerHTML = ''; $('#kpis').innerHTML = ''; $('#today').textContent = '';
+      ['#zones', '#plan', '#kpis', '#today', '#ch-water', '#ch-flux', '#ch-wt', '#ch-ece'].forEach(q => { $(q).innerHTML = ''; });
+      $('#progress').style.width = '0';
       return;
     }
     renderHeader(i);
     if (S.tab === 'today') { renderDecision(i); renderZones(i); renderPlan(i); renderKpis(i); }
     if (S.tab === 'season') { renderSeg(); renderCharts(i); }
-    if (S.tab === 'compare') renderCompare();
-    $('#play').textContent = S.running ? 'Duraklat' : 'Oynat';
-    $('#step').disabled = S.cursor >= (S.total || nDays()) - 1 && S.mode === 'demo';
+  }
+
+  // Live days can arrive faster than they can be drawn (a multi-day step sends one event per day):
+  // draw the latest day at most about 30 times a second instead of once per event.  A timer, unlike
+  // requestAnimationFrame, also keeps a page in the background up to date.
+  let pending = 0;
+  function scheduleRender() {
+    if (!pending) pending = setTimeout(() => { pending = 0; render(); }, 33);
   }
 
   function renderSeg() {
-    const seg = $('#zone-seg');
     if (!S.zoneSel) S.zoneSel = S.zones[0].key;
-    seg.innerHTML = S.zones.map(z => `<button type="button" aria-pressed="${z.key === S.zoneSel}" data-z="${z.key}">${z.name}</button>`).join('');
-    seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { S.zoneSel = b.dataset.z; render(); }));
+    segmented($('#zone-seg'), S.zones.map(z => [z.key, z.name]), S.zoneSel, key => { S.zoneSel = key; render(); });
   }
 
   /* ------------------------------------------------------------ controls */
@@ -630,7 +768,7 @@
 
   function bindControls() {
     $('#strategy').innerHTML = STRATEGY_ORDER.filter(k => S.mode === 'live' || (S.demo && S.demo.strategies[k]))
-      .map(k => `<option value="${k}">${STRATEGY_LABELS[k]}</option>`).join('');
+      .map(k => `<option value="${k}">${strategyLabel(k)}</option>`).join('');
     $('#strategy').value = S.strategy;
     $('#speed').value = String(S.speed);
     $('#strategy').addEventListener('change', async e => {
@@ -675,8 +813,7 @@
     S.strategy = snap.strategy; S.zones = snap.zones; S.total = snap.n_days; S.running = snap.running;
     S.config = snap.config; S.capacity = snap.config.capacity_m3_day;
     const hist = await api('/api/history');
-    S.data = emptyData(S.zones.map(z => z.key));
-    Object.assign(S.data, hist);
+    S.data = Object.assign(emptyData(), hist);
     S.cursor = nDays() - 1;
     $('#strategy').value = S.strategy;
     render();
@@ -690,7 +827,7 @@
       if (!S.data || msg.day.t !== nDays()) { loadLive(); return; }
       appendDay(S.data, msg.day);
       S.cursor = nDays() - 1;
-      render();
+      scheduleRender();
     });
     S.es.addEventListener('snapshot', ev => {
       const snap = JSON.parse(ev.data);
@@ -716,20 +853,21 @@
       catch (e) { $('#mode').textContent = 'Demo verisi yüklenemedi.'; return; }
     }
     if (window.DAMLA_DEMO) {
-      S.mode = 'demo'; S.demo = window.DAMLA_DEMO; S.experiments = S.demo.experiments || null;
+      S.mode = 'demo'; S.demo = window.DAMLA_DEMO; S.experiments = S.demo.experiments || {}; S.meta = S.demo.meta;
       loadDemoStrategy(S.demo.default_strategy || 'damla', false);
       $('#mode').textContent = 'Çevrimdışı demo: kayıtlı bir sezon oynatılıyor';
       bindControls(); render();
       return;
     }
     try {
-      await api('/api/health');
+      S.meta = await api('/api/meta');
       S.mode = 'live';
       $('#mode').textContent = 'Canlı: Damla sunucusuna bağlı';
       bindControls();
       await loadLive();
       if (new URLSearchParams(location.search).get('stream') !== '0') openStream();
-      try { S.experiments = await api('/api/experiments'); } catch (e) { S.experiments = null; }
+      try { S.experiments = await api('/api/experiments'); } catch (e) { S.experiments = {}; }
+      render(); // the page may have been opened on the comparison tab
     } catch (err) {
       $('#mode').textContent = 'Sunucuya ulaşılamadı. python -m damla.api ile başlatın.';
       $('#decision').innerHTML = '<p class="sentence">Damla sunucusu çalışmıyor.</p><p class="sub">Terminalde <code>python -m damla.api</code> komutunu çalıştırıp sayfayı yenileyin.</p>';
