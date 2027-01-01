@@ -47,6 +47,17 @@ class DecisionContext:
     et0_climatology: Callable[[int], float]
     recent_rain: float = 0.0  # measured rain of the last 3 days [mm]
     truth: dict | None = None  # only for the oracle benchmark
+    capacity_fn: Callable[[dt.date], float] | None = None  # farm capacity on any date (delivery calendar)
+
+    def capacity_on(self, k: int) -> float:
+        """Farm capacity [m3] ``k`` days after the decision date, also beyond the forecast horizon."""
+        if k < len(self.capacity_m3):
+            return self.capacity_m3[k]
+        if self.capacity_fn is not None:
+            return self.capacity_fn(self.date + dt.timedelta(days=k))
+        if len(self.capacity_m3) >= 7:  # a full week is known: the weekly delivery pattern repeats
+            return self.capacity_m3[k % 7]
+        return sum(self.capacity_m3) / len(self.capacity_m3) if self.capacity_m3 else 0.0
 
 
 @dataclass

@@ -12,6 +12,7 @@
   --accent-ink: #ffffff;
   --series-1: #257de0;
   --series-aqua: #00b894;
+  --series-orange: #f47230;
   --truth: #14212b;
   --muted-dot: #8d989e;
   --soil: #9c7b5b;
@@ -42,6 +43,7 @@
     --accent-ink: #0d1317;
     --series-1: #338ced;
     --series-aqua: #00a888;
+    --series-orange: #e76624;
     --truth: #e8eef0;
     --muted-dot: #6f7c84;
     --soil: #b08f6c;
@@ -64,6 +66,7 @@
   --accent-ink: #0d1317;
   --series-1: #338ced;
   --series-aqua: #00a888;
+  --series-orange: #e76624;
   --truth: #e8eef0;
   --muted-dot: #6f7c84;
   --soil: #b08f6c;
@@ -225,8 +228,9 @@ details.why li { margin: 4px 0; }
 .cmp-table th:first-child, .cmp-table td:first-child { text-align: left; }
 .cmp-table thead th { color: var(--ink-2); font-weight: 500; font-size: 12.5px; }
 .cmp-table tr.me td { font-weight: 600; }
+.cmp-table td.unclear { color: var(--ink-2); font-weight: 400; }
 .cmp-wrap { overflow-x: auto; }
-.ci { color: var(--ink-2); font-size: 11.5px; display: block; }
+.ci { color: var(--ink-2); font-size: 11.5px; display: block; white-space: nowrap; }
 
 footer { max-width: 1240px; margin: 0 auto; padding: 8px 16px 40px; color: var(--ink-2); font-size: 12.5px; }
 footer a { color: inherit; }
@@ -235,6 +239,7 @@ footer a { color: inherit; }
 @media (max-width: 520px) {
   .decision .sentence { font-size: 21px; }
   .today { margin-left: 0; text-align: left; width: 100%; }
+  .seg button { padding: 5px 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

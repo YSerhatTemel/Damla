@@ -4,35 +4,25 @@
 
 The page runs without the Python server: it replays the seasons recorded by
 ``scripts/run_experiments.py`` (results/demo/*.json) and shows the Monte Carlo
-comparison from results/e1_summary.json.
+comparisons from the other files in results/.
 """
 from __future__ import annotations
 
 import json
-import math
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from damla.api.serialize import compact_history, round_floats  # noqa: E402
+from damla.api.serialize import (KNOWN_FIELDS, compact_history, dashboard_meta, finite, load_experiments,  # noqa: E402
+                                 round_floats)
 
 WEB = ROOT / "damla" / "web"
 RESULTS = ROOT / "results"
 DIST = ROOT / "dist"
 ORDER = ["geleneksel", "takvim", "esik", "damla", "kahin"]
-
-
-def finite(obj):
-    """Replace NaN/inf with None so the bundle is strict JSON (JSON.parse rejects NaN)."""
-    if isinstance(obj, float):
-        return obj if math.isfinite(obj) else None
-    if isinstance(obj, dict):
-        return {k: finite(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [finite(v) for v in obj]
-    return obj
+ZONE_COLUMNS = {*KNOWN_FIELDS, "probes", "depths", "flags", "dr_true", "taw", "ece"}  # what the dashboard reads
 
 
 def main() -> Path:
@@ -42,19 +32,17 @@ def main() -> Path:
         if not p.exists():
             continue
         d = json.loads(p.read_text(encoding="utf-8"))
+        missing = set(KNOWN_FIELDS) - d["history"][0]["zones"][0].keys()
+        if missing:
+            sys.exit(f"{p} comes from an older version, without {', '.join(sorted(missing))}.  "
+                     "Record it again: python scripts/run_experiments.py --only DEMO")
         hist = compact_history(d["history"])
-        hist.pop("forecasts", None)
-        hist["forecasts"] = [[{"date": f["date"], "et0": f["et0"], "rain": f["rain"]} for f in r["forecast"]]
-                             for r in d["history"]]
+        hist["forecasts"] = [[{k: f[k] for k in ("date", "et0", "rain")} for f in day] for day in hist["forecasts"]]
+        hist["zones"] = {z: {k: v for k, v in cols.items() if k in ZONE_COLUMNS} for z, cols in hist["zones"].items()}
         strategies[key] = {"label": d["label"], "zones": d["zones"], "config": d["config"],
                            "history": round_floats(hist, 2)}
-    experiments = {}
-    for name in ("e1_summary", "e2_twin", "e3_sensitivity"):
-        p = RESULTS / f"{name}.json"
-        if p.exists():
-            experiments[name] = round_floats(json.loads(p.read_text(encoding="utf-8")), 4)
-    bundle = finite({"default_strategy": "damla", "start_das": 75, "strategies": strategies,
-                     "experiments": experiments})
+    bundle = finite({"default_strategy": "damla", "start_das": 75, "meta": dashboard_meta(), "strategies": strategies,
+                     "experiments": round_floats(load_experiments(RESULTS), 4)})
 
     html = (WEB / "index.html").read_text(encoding="utf-8")
     css = (WEB / "styles.css").read_text(encoding="utf-8")

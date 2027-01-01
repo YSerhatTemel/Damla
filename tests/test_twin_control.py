@@ -1,5 +1,6 @@
 """Digital twin (EnKF) and controllers."""
 import datetime as dt
+import warnings
 
 import numpy as np
 import pytest
@@ -8,8 +9,8 @@ from damla.agro.crop import COTTON
 from damla.agro.soil import SOILS
 from damla.agro.water_balance import DRIP, GroundwaterParams
 from damla.control.base import DecisionContext, ZoneView, allocate_capacity
-from damla.control.mpc import MPCController
-from damla.control.rules import ThresholdDrip, TraditionalFurrow
+from damla.control.mpc import D_, DP_, I_, N_VARS, S_, U_, Y_, MPCController, MPCWeights, constraint_matrix
+from damla.control.rules import CalendarDrip, ThresholdDrip, TraditionalFurrow
 from damla.engine import ScenarioConfig, Simulation
 from damla.sim.sensors import ProbeReading
 from damla.sim.weather import ForecastDay
@@ -55,6 +56,31 @@ def _ctx(das=80, caps=(1500.0,) * 7, dr=(60.0, 60.0, 60.0), et0=8.0, rain=0.0):
                       rain_prob=0.1, tmax=38) for k in range(7)]
     return DecisionContext(t=0, date=date, das=das, crop=COTTON, zones=zones, forecast=fc, capacity_m3=list(caps),
                            method=DRIP, et0_climatology=lambda doy: et0)
+
+
+def test_mpc_constraint_matrix_matches_the_model():
+    """Every row of the cached matrix, in order, against the constraints written out in the module docstring."""
+    areas, h, eff, leach_fraction = (4.0, 5.0, 6.0), 5, 0.9, 0.2
+    a = constraint_matrix(areas, h, (1,), eff, 3.0, 20.0, leach_fraction)
+    x = np.random.default_rng(0).uniform(1.0, 30.0, a.shape[1])
+    v, t = x[: 3 * h * N_VARS].reshape(3, h, N_VARS), x[3 * h * N_VARS:]
+    i, y, d, dp, s, u = (v[:, :, k] for k in (I_, Y_, D_, DP_, S_, U_))
+    d_before = np.hstack([np.zeros((3, 1)), d[:, :-1]])  # the initial depletion is on the right-hand side
+    zone_days = np.stack([d - d_before + i - dp, s - d, u - d, i - 20.0 * y, i - 3.0 * y], axis=2)
+    farm_m3 = (10.0 * np.array(areas)[:, None] * i / eff).sum(axis=0)
+    expected = np.concatenate([zone_days.ravel(), farm_m3, t - d[:, -1], dp[1] - leach_fraction * i[1]])
+    assert a @ x == pytest.approx(expected)
+
+
+def test_mpc_without_feasibility_jump_is_as_good():
+    """The fast solver setting must not warn on every decision, and its plan must be equally good."""
+    ctx = _ctx(dr=(90.0, 70.0, 50.0), caps=(1000.0, 0.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0))
+    default = MPCController(weights=MPCWeights(time_limit=60.0)).decide(ctx).solver
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fast = MPCController(weights=MPCWeights(time_limit=60.0, feasibility_jump=False)).decide(ctx).solver
+    assert default["status"] == fast["status"] == 0
+    assert fast["objective"] == pytest.approx(default["objective"], rel=MPCWeights.mip_gap)
 
 
 def test_mpc_respects_farm_capacity():
@@ -108,11 +134,44 @@ def test_mpc_builds_storage_before_a_capacity_shortfall():
     assert any("yedek su" in n for n in b.notes)
 
 
+def test_capacity_beyond_the_forecast_follows_the_delivery_calendar():
+    ctx = _ctx(caps=(1500.0,) * 3)  # decision date 20 July 2026 is a Monday
+    ctx.capacity_fn = lambda d: 0.0 if d.weekday() >= 5 else 1500.0  # no water at weekends
+    assert ctx.capacity_on(1) == 1500.0  # inside the forecast list
+    assert ctx.capacity_on(5) == 0.0  # Saturday, from the calendar
+    assert ctx.capacity_on(7) == 1500.0  # next Monday
+
+
 def test_threshold_rule_and_capacity_allocation():
     granted = allocate_capacity([30, 30, 30], [5, 5, 5], 2000, priority=[0.1, 0.9, 0.5])
     assert granted[1] == pytest.approx(30) and granted[2] == pytest.approx(10) and granted[0] == 0
     dec = ThresholdDrip().decide(_ctx(dr=(20.0, 120.0, 20.0)))
     assert dec.gross_mm[1] > 0 and dec.gross_mm[0] == 0
+
+
+def test_threshold_rule_settings():
+    """An earlier trigger irrigates at a smaller depletion; "ikiz" reads the twin instead of the probes."""
+    ctx = _ctx(dr=(60.0, 60.0, 60.0), caps=(1e6,) * 7)
+    assert ThresholdDrip().decide(ctx).gross_mm == [0.0] * 3
+    assert all(g > 0 for g in ThresholdDrip(trigger=0.5).decide(ctx).gross_mm)
+    for z in ctx.zones:
+        z.dr_raw = None  # no probe has answered yet
+    assert ThresholdDrip(trigger=0.5).decide(ctx).gross_mm == [0.0] * 3
+    assert all(g > 0 for g in ThresholdDrip(trigger=0.5, source="ikiz").decide(ctx).gross_mm)
+    with pytest.raises(ValueError):
+        ThresholdDrip(trigger=0.0)
+    with pytest.raises(ValueError):
+        ThresholdDrip(source="tahmin")
+
+
+def test_calendar_factor_scales_the_need():
+    ctx = _ctx(das=81, caps=(1e6,) * 7)  # 81 is divisible by 3: zone A has its turn
+    ctx.recent_rain = 6.0
+    table, generous = CalendarDrip().decide(ctx).gross_mm[0], CalendarDrip(factor=1.5).decide(ctx).gross_mm[0]
+    rain = ctx.recent_rain / DRIP.efficiency
+    assert generous + rain == pytest.approx(1.5 * (table + rain))
+    with pytest.raises(ValueError):
+        CalendarDrip(factor=-1.0)
 
 
 def test_traditional_reproduces_field_measurements():

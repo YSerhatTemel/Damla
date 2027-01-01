@@ -23,23 +23,33 @@ from __future__ import annotations
 import argparse
 import csv
 import io
-import json
+import os
 import queue
 import threading
-import time
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, request, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 
-from ..agro.crop import COTTON
 from ..agro.soil import SOILS
 from ..climate import MGM_NORMALS, MONTHS_TR, get_profile
 from ..engine import STRATEGIES, ScenarioConfig, Simulation
-from .serialize import compact_day, compact_history, round_floats
+from .serialize import (compact_day, compact_history, dashboard_meta, load_experiments, round_floats, strict_dumps,
+                        to_json)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
-RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
+SOURCE_ROOT = Path(__file__).resolve().parents[2]
 VERSION = "1.0.0"
+
+
+def default_results_dir() -> Path:
+    """Experiment results: $DAMLA_RESULTS_DIR, else the checkout's results/, else ./results (installed package)."""
+    env = os.environ.get("DAMLA_RESULTS_DIR")
+    if env:
+        return Path(env)
+    if (SOURCE_ROOT / "pyproject.toml").is_file():
+        return SOURCE_ROOT / "results"
+    return Path.cwd() / "results"
 
 
 class SimulationService:
@@ -51,7 +61,9 @@ class SimulationService:
         self.running = False
         self.speed = 4.0
         self.subscribers: list[queue.Queue] = []
+        self._control = threading.Lock()  # guards running/_thread/_stop; never held while stepping
         self._thread: threading.Thread | None = None
+        self._stop: threading.Event | None = None
 
     # -- events ------------------------------------------------------------
     def subscribe(self) -> queue.Queue:
@@ -66,7 +78,9 @@ class SimulationService:
                 self.subscribers.remove(q)
 
     def publish(self, event: str, data: dict) -> None:
-        payload = json.dumps(round_floats(data), ensure_ascii=False)
+        if not self.subscribers:
+            return
+        payload = to_json(round_floats(data))
         for q in list(self.subscribers):
             try:
                 q.put_nowait((event, payload))
@@ -91,37 +105,51 @@ class SimulationService:
             for _ in range(max(0, days)):
                 if self.sim.done:
                     break
-                rec = self.sim.step()
-                day = compact_day(rec)
+                day = compact_day(self.sim.step())
                 out.append(day)
-                self.publish("day", {"day": day, "summary": self.sim.summary()["farm"]})
+                if self.subscribers:  # the season summary grows with the history: skip it when nobody listens
+                    self.publish("day", {"day": day, "summary": self.sim.summary()["farm"]})
         return out
 
     def start(self, speed: float | None = None) -> None:
         if speed:
             self.speed = max(0.2, min(float(speed), 60.0))
-        if self.running:
-            return
-        self.running = True
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
+        with self._control:
+            if self.running:
+                return
+            self.running = True
+            self._stop = stop = threading.Event()
+            self._thread = threading.Thread(target=self._loop, args=(stop,), name="damla-loop", daemon=True)
+            self._thread.start()
 
     def pause(self) -> None:
-        self.running = False
-        t = self._thread
-        if t and t.is_alive() and t is not threading.current_thread():
-            t.join(timeout=2.0)
-        self._thread = None
+        """Stop the background loop; its wait between days is interrupted, so this returns at once."""
+        with self._control:
+            self.running = False
+            stop, t = self._stop, self._thread
+            self._thread = None
+        if stop is not None:
+            stop.set()
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=5.0)
 
-    def _loop(self) -> None:
-        while self.running:
-            with self.lock:
-                if self.sim.done:
+    def _loop(self, stop: threading.Event) -> None:
+        # Each loop owns its stop event: a loop that outlives pause() checks it under the lock
+        # and exits without stepping, so two loops can never advance the simulation together.
+        try:
+            while not stop.is_set():
+                with self.lock:
+                    if stop.is_set() or self.sim.done:
+                        break
+                    self.step(1)
+                stop.wait(1.0 / self.speed)
+        finally:
+            with self._control:
+                current = self._stop is stop
+                if current:
                     self.running = False
-                    break
-            self.step(1)
-            time.sleep(1.0 / self.speed)
-        self.publish("status", {"running": False, "done": self.sim.done})
+            if current:
+                self.publish("status", {"running": False, "done": self.sim.done})
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -132,15 +160,6 @@ class SimulationService:
             snap["start_date"] = self.sim.start.isoformat()
             snap["sowing_date"] = self.sim.sowing.isoformat()
             return snap
-
-
-def _experiments() -> dict:
-    out = {}
-    for name in ("e1_summary", "e2_twin", "e3_sensitivity"):
-        p = RESULTS_DIR / f"{name}.json"
-        if p.exists():
-            out[name] = json.loads(p.read_text(encoding="utf-8"))
-    return out
 
 
 def validate_readings(readings) -> list[dict]:
@@ -168,10 +187,19 @@ def validate_readings(readings) -> list[dict]:
     return out
 
 
-def create_app(service: SimulationService | None = None) -> Flask:
+class StrictJSONProvider(DefaultJSONProvider):
+    """JSON responses without NaN/Infinity, which ``JSON.parse`` in the browser rejects."""
+
+    def dumps(self, obj, **kwargs) -> str:
+        return strict_dumps(super().dumps, obj, **kwargs)
+
+
+def create_app(service: SimulationService | None = None, results_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
+    app.json = StrictJSONProvider(app)
     svc = service or SimulationService()
     app.config["service"] = svc
+    results = Path(results_dir) if results_dir else default_results_dir()
 
     @app.get("/")
     def index():
@@ -192,11 +220,9 @@ def create_app(service: SimulationService | None = None) -> Flask:
         prof = get_profile(svc.sim.cfg.climate)
         return jsonify({
             "version": VERSION,
-            "strategies": STRATEGIES,
+            **dashboard_meta(),
             "soils": {k: {"label": s.label, "theta_fc": s.theta_fc, "theta_wp": s.theta_wp} for k, s in SOILS.items()},
             "climates": {"sanliurfa": "Şanlıurfa (MGM)", "akcakale": "Güney ova / Akçakale"},
-            "crop": {"name": COTTON.name, "season_length": COTTON.season_length, "kc_mid": COTTON.kc_mid,
-                     "ky": COTTON.ky, "ece_threshold": COTTON.ece_threshold, "y_max": COTTON.y_max},
             "climate_normals": {"months": MONTHS_TR, "tmax": MGM_NORMALS["tmax"], "rain_mm": MGM_NORMALS["rain_mm"],
                                 "et0_reference": list(prof.et0_reference)},
         })
@@ -208,10 +234,9 @@ def create_app(service: SimulationService | None = None) -> Flask:
     @app.get("/api/history")
     def history():
         since = request.args.get("since", default=0, type=int)
-        with svc.lock:
+        with svc.lock:  # only for the copy: past days never change, so formatting them need not block the simulation
             hist = svc.sim.history[max(0, since):]
-            data = compact_history(hist)
-        return jsonify(round_floats({"since": since, **data}))
+        return jsonify(round_floats({"since": since, **compact_history(hist)}))
 
     @app.get("/api/recommendation")
     def recommendation():
@@ -226,7 +251,7 @@ def create_app(service: SimulationService | None = None) -> Flask:
 
     @app.get("/api/experiments")
     def experiments():
-        return jsonify(_experiments())
+        return jsonify(load_experiments(results))
 
     @app.get("/api/export.csv")
     def export_csv():
@@ -250,7 +275,7 @@ def create_app(service: SimulationService | None = None) -> Flask:
 
         def gen():
             try:
-                yield f"event: snapshot\ndata: {json.dumps(round_floats(svc.snapshot()), ensure_ascii=False)}\n\n"
+                yield f"event: snapshot\ndata: {to_json(round_floats(svc.snapshot()))}\n\n"
                 while True:
                     try:
                         event, payload = q.get(timeout=15)
@@ -321,11 +346,13 @@ def main() -> None:
     ap.add_argument("--strategy", default="damla", choices=list(STRATEGIES))
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--warmup", type=int, default=0, help="days to simulate before serving")
+    ap.add_argument("--results", type=Path, default=None,
+                    help="folder with e1_summary.json etc. (default: $DAMLA_RESULTS_DIR, the checkout's results/ or ./results)")
     args = ap.parse_args()
     service = SimulationService(ScenarioConfig(seed=args.seed, strategy=args.strategy))
     if args.warmup:
         service.step(args.warmup)
-    app = create_app(service)
+    app = create_app(service, results_dir=args.results)
     print(f"Damla panosu: http://{args.host}:{args.port}")
     app.run(host=args.host, port=args.port, threaded=True, debug=False)
 

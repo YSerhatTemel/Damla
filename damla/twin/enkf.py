@@ -24,7 +24,7 @@ import numpy as np
 
 from ..agro.crop import Crop
 from ..agro.soil import Soil
-from ..agro.water_balance import EnsembleForcing, GroundwaterParams, step_ensemble
+from ..agro.water_balance import EnsembleForcing, GroundwaterParams, limit, step_ensemble
 from ..sim.sensors import ProbeReading
 
 
@@ -50,6 +50,19 @@ class AnalysisInfo:
     innovation: list = field(default_factory=list)
 
 
+# Ensemble statistics.  Same result, bit for bit, as x.mean() and x.std(ddof=1) without the per-call overhead
+# of those methods, which is several times the arithmetic for ~50 members.
+
+def mean(x: np.ndarray) -> float:
+    return float(np.add.reduce(x) / x.shape[0])
+
+
+def mean_sd(x: np.ndarray) -> tuple[float, float]:
+    m = mean(x)
+    dev = x - m
+    return m, float(np.sqrt(np.add.reduce(dev * dev) / (x.shape[0] - 1)))
+
+
 class ZoneEnKF:
     def __init__(self, soil: Soil, crop: Crop, gw: GroundwaterParams, zs: float, *, das0: int, dr0: float,
                  dsub0: float, config: EnKFConfig | None = None, seed: int = 0):
@@ -65,10 +78,9 @@ class ZoneEnKF:
         self.kc = np.clip(1.0 + self.cfg.kc_prior_sd * self.rng.standard_normal(n), 0.6, 1.4)
         self.bias = self.cfg.bias_prior_sd * self.rng.standard_normal(n)
         self.last_info = AnalysisInfo()
-        self.last_perc = 0.0
-        self.last_dp = 0.0
-        self.last_cr = 0.0
-        self.last_eta = 0.0
+        # ensemble means of the last forecast day
+        self.last_perc = self.last_dp = self.last_cr = self.last_eta = self.last_etc = self.last_raw = 0.0
+        self.last_taw = taw
 
     # --- forecast -------------------------------------------------------------
     def forecast(self, forcing: EnsembleForcing) -> None:
@@ -76,13 +88,15 @@ class ZoneEnKF:
         res = step_ensemble(self.dr, self.dsub, self.kc, self.zr, forcing, self.soil, self.crop, self.gw, self.zs,
                             rng=self.rng, et0_noise=c.et0_noise, irr_noise=c.irr_noise, state_noise=c.state_noise)
         self.dr, self.dsub, self.zr = res["dr"], res["dsub"], res["zr"]
-        self.last_perc = float(np.mean(res["perc"]))
-        self.last_dp = float(np.mean(res["dp"]))
-        self.last_cr = float(np.mean(res["cr"]))
-        self.last_eta = float(np.mean(res["eta"]))
+        self.last_perc = mean(res["perc"])
+        self.last_dp = mean(res["dp"])
+        self.last_cr = mean(res["cr"])
+        self.last_eta = mean(res["eta"])
+        self.last_etc = mean(res["etc"])
+        self.last_raw, self.last_taw = mean(res["raw"]), res["taw"]
         n = c.members
-        self.kc = np.clip(self.kc + c.kc_walk * self.rng.standard_normal(n), 0.6, 1.4)
-        self.bias = np.clip(self.bias + c.bias_walk * self.rng.standard_normal(n), -0.08, 0.08)
+        self.kc = limit(self.kc + c.kc_walk * self.rng.standard_normal(n), 0.6, 1.4)
+        self.bias = limit(self.bias + c.bias_walk * self.rng.standard_normal(n), -0.08, 0.08)
 
     # --- analysis -------------------------------------------------------------
     def _predict_obs(self, depths: np.ndarray) -> np.ndarray:
@@ -93,25 +107,26 @@ class ZoneEnKF:
         return np.where(in_rz, theta_rz, theta_sub)
 
     def analyze(self, readings: list[ProbeReading]) -> AnalysisInfo:
-        info = AnalysisInfo()
+        info = self.last_info = AnalysisInfo()
         valid = [r for r in readings if r.value is not None]
         if not valid:
-            self.last_info = info
             return info
         depths = np.array([r.depth for r in valid])
         y = np.array([r.value for r in valid])
         hx = self._predict_obs(depths)
+        n = hx.shape[0]
         r_var = self.cfg.obs_sd ** 2
-        innov = y - hx.mean(axis=0)
-        spread = np.sqrt(hx.var(axis=0, ddof=1) + r_var)
+        hx_mean = hx.mean(axis=0)
+        dev = hx - hx_mean
+        innov = y - hx_mean
+        spread = np.sqrt(np.add.reduce(dev * dev, axis=0) / (n - 1) + r_var)
         keep = np.abs(innov) <= self.cfg.gate_sigma * spread
-        info.rejected = [float(d) for d, k in zip(depths, keep) if not k]
-        info.innovation = [float(v) for v in innov]
+        info.rejected = depths[~keep].tolist()
+        info.innovation = innov.tolist()
         if not keep.any():
-            self.last_info = info
             return info
-        depths, y, hx = depths[keep], y[keep], hx[:, keep]
-        n, m = hx.shape[0], hx.shape[1]
+        y, hx = y[keep], hx[:, keep]
+        m = hx.shape[1]
         x = np.stack([self.dr, self.dsub, self.kc, self.bias], axis=1)
         xa = x - x.mean(axis=0)
         ya = hx - hx.mean(axis=0)
@@ -121,23 +136,19 @@ class ZoneEnKF:
         y_pert = y[None, :] + self.cfg.obs_sd * self.rng.standard_normal((n, m))
         x = x + (y_pert - hx) @ gain.T
         taw, taw_sub = self.soil.taw(self.zr), self.soil.taw(self.zs - self.zr)
-        self.dr = np.clip(x[:, 0], 0, taw)
-        self.dsub = np.clip(x[:, 1], 0, taw_sub)
-        self.kc = np.clip(x[:, 2], 0.6, 1.4)
-        self.bias = np.clip(x[:, 3], -0.08, 0.08)
-        info.used = int(m)
-        self.last_info = info
+        self.dr = limit(x[:, 0], 0.0, taw)
+        self.dsub = limit(x[:, 1], 0.0, taw_sub)
+        self.kc = limit(x[:, 2], 0.6, 1.4)
+        self.bias = limit(x[:, 3], -0.08, 0.08)
+        info.used = m
         return info
 
     # --- summaries ------------------------------------------------------------
     def summary(self) -> dict:
-        return {
-            "dr": float(self.dr.mean()), "dr_sd": float(self.dr.std(ddof=1)),
-            "dsub": float(self.dsub.mean()), "dsub_sd": float(self.dsub.std(ddof=1)),
-            "kc_mult": float(self.kc.mean()), "kc_sd": float(self.kc.std(ddof=1)),
-            "bias": float(self.bias.mean()), "bias_sd": float(self.bias.std(ddof=1)),
-            "zr": float(self.zr),
-        }
+        (dr, dr_sd), (dsub, dsub_sd) = mean_sd(self.dr), mean_sd(self.dsub)
+        (kc, kc_sd), (bias, bias_sd) = mean_sd(self.kc), mean_sd(self.bias)
+        return {"dr": dr, "dr_sd": dr_sd, "dsub": dsub, "dsub_sd": dsub_sd, "kc_mult": kc, "kc_sd": kc_sd,
+                "bias": bias, "bias_sd": bias_sd, "zr": float(self.zr)}
 
 
 class SalinityTracker:

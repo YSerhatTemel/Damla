@@ -9,6 +9,7 @@ in the root zone or in the subsoil changes during the season as roots grow.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from statistics import median
 
 import numpy as np
 
@@ -44,7 +45,7 @@ class SoilMoistureProbe:
         if rng.random() < self.p_spike:
             value += rng.choice([-1.0, 1.0]) * rng.uniform(0.06, 0.12)
             flag = "spike"
-        return ProbeReading(self.depth, float(np.clip(value, 0.02, 0.60)), flag)
+        return ProbeReading(self.depth, float(min(0.60, max(0.02, value))), flag)
 
 
 def theta_at_depth(depth: float, dr: float, dsub: float, zr: float, zs: float, soil: Soil) -> float:
@@ -89,5 +90,5 @@ def raw_sensor_depletion(readings: list[ProbeReading], zr: float, soil_nominal: 
         vals = [r.value for r in readings if r.value is not None][:1]
     if not vals:
         return None
-    theta = float(np.median(vals))
+    theta = median(vals)
     return max(0.0, (soil_nominal.theta_fc - theta) * 1000.0 * zr)

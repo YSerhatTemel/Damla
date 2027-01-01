@@ -58,7 +58,7 @@
     </section>
     <section aria-labelledby="h-plan">
       <h2 id="h-plan">7 günlük sulama planı</h2>
-      <p class="lede">Plan her sabah yeni hava tahmini ve sensör verisiyle yeniden hesaplanır; yalnızca bugünün satırı uygulanır.</p>
+      <p class="lede" id="plan-lede">Plan her sabah yeni hava tahmini ve sensör verisiyle yeniden hesaplanır; yalnızca bugünün satırı uygulanır.</p>
       <div class="plan" id="plan"></div>
     </section>
     <section aria-labelledby="h-kpi">
@@ -87,7 +87,7 @@
     <div class="grid2">
       <div class="chart-card">
         <h3>Taban suyu derinliği</h3>
-        <p class="sub">Yüzeyden metre; çizgi aşağı indikçe taban suyu derinleşir</p>
+        <p class="sub">Piyezometre okuması, yüzeyden metre; çizgi aşağı indikçe taban suyu derinleşir</p>
         <div class="chart" id="ch-wt"></div>
       </div>
       <div class="chart-card">
@@ -108,6 +108,23 @@
         <div class="chart-card"><h3>Kütlü pamuk verimi</h3><p class="sub">kg/da; eksen 540'tan başlar, çizgiler %95 güven aralığı</p><div class="chart" id="ch-cmp-yield"></div></div>
       </div>
       <div class="cmp-wrap"><table class="cmp-table" id="cmp-table"></table></div>
+    </section>
+    <section id="rival" aria-labelledby="h-rival" hidden>
+      <div class="chart-head">
+        <h2 id="h-rival">Damla, iyi ayarlanmış kurallara karşı</h2>
+        <div class="seg" role="group" aria-label="Koşul seçimi" id="rival-seg"></div>
+      </div>
+      <p class="lede">Yukarıda takvim ve eşik kuralları tek bir ayarla koştu, burada her biri on ayarla denendi. Takvim, hesapladığı su ihtiyacını bir çarpanla artırır ya da azaltır (yukarıda ×1,00). Eşik kuralı, tükenme stres sınırının belli bir yüzdesine ulaşınca sular (yukarıda %100) ve nemi ham sondadan ya da Damla'nın dijital ikizinden okur. Damla'nın noktası bir eğrinin üstündeyse aynı suyla daha çok verim alıyor demektir.</p>
+      <div class="chart-card">
+        <h3>Ne kadar suyla ne kadar verim?</h3>
+        <p class="sub" id="rival-sub"></p>
+        <div class="legend" id="lg-rival"></div>
+        <div class="chart" id="ch-rival"></div>
+        <details class="why"><summary>Değerleri tablo olarak göster</summary><div class="cmp-wrap"><table class="cmp-table" id="rival-points"></table></div></details>
+      </div>
+      <h3>Aynı suyla Damla'nın verim farkı</h3>
+      <p class="lede">Her sezonda Damla'nın verimi, kuralın Damla kadar su kullandığında alacağı verimle karşılaştırıldı. Küçük yazıda %95 güven aralığı ve kuralın bunun için gereken ayarı var. Soluk değerlerde, 12 karşılaştırma birlikte değerlendirilince (Holm düzeltmesi) anlamlı bir fark gösterilemedi. Gereken ayar koşuldan koşula değişir; Damla hepsinde aynı ayarlarla çalıştı.</p>
+      <div class="cmp-wrap"><table class="cmp-table" id="rival-table"></table></div>
     </section>
   </div>
 </main>
