@@ -73,6 +73,7 @@ class ZoneParams:
     leach_eff: float = 0.8  # leaching efficiency of percolating water
     zs: float = 1.2  # depth of the subsoil bucket / salinity control volume [m]
     area_ha: float = 5.0
+    bypass: float = 0.0  # share of the infiltrated irrigation that runs past the root zone through cracks
 
 
 @dataclass
@@ -181,10 +182,10 @@ def step(state: ZoneState, params: ZoneParams, crop: Crop, gw: GroundwaterParams
     ks = ks_w * ks_s
     eta = ks * etc
 
-    dr_new = dr - p_eff - infil_irr - cr + eta
-    perc = 0.0
+    perc = params.bypass * infil_irr
+    dr_new = dr - p_eff - (infil_irr - perc) - cr + eta
     if dr_new < 0.0:
-        perc = -dr_new
+        perc -= dr_new
         dr_new = 0.0
     if dr_new > taw:
         eta -= dr_new - taw

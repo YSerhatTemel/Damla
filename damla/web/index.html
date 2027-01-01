@@ -126,11 +126,17 @@
       <p class="lede">Her sezonda Damla'nın verimi, kuralın Damla kadar su kullandığında alacağı verimle karşılaştırıldı. Küçük yazıda %95 güven aralığı ve kuralın bunun için gereken ayarı var. Soluk değerlerde, 12 karşılaştırma birlikte değerlendirilince (Holm düzeltmesi) anlamlı bir fark gösterilemedi. Gereken ayar koşuldan koşula değişir; Damla hepsinde aynı ayarlarla çalıştı.</p>
       <div class="cmp-wrap"><table class="cmp-table" id="rival-table"></table></div>
     </section>
+    <section id="mismatch" aria-labelledby="h-mismatch" hidden>
+      <h2 id="h-mismatch">Tarla modelden farklı davranırsa</h2>
+      <p class="lede">Yukarıdaki deneylerde sanal tarla, Damla'nın dijital ikiziyle aynı denklemleri izler; yalnızca toprak, bitki ve sonda değerleri farklıdır. Gerçek bir tarla davranışıyla da farklı olur. Burada tarla aşağıdaki yönlerden modelden sapıyor ve bunu ne Damla ne de kurallar biliyor. Sapmaların büyüklüğü varsayımdır, Harran'da ölçülmedi.</p>
+      <p class="lede">Karşılaştırma yukarıdaki gibi aynı suyla, 10 sezonda yapıldı. Son sütun, tahminini sonda okumalarıyla düzelten Damla'nın verimi eksi yalnızca modeline güvenen Damla'nın verimidir; eksi değerde sondalar Damla'yı yanıltmıştır.</p>
+      <div class="cmp-wrap"><table class="cmp-table" id="mismatch-table"></table></div>
+    </section>
   </div>
 </main>
 
 <footer>
-  <p>Damla bir bitirme projesi prototipidir. Pano şu an sanal bir tarlayı izliyor: hava, sensörler ve tarla, Şanlıurfa iklim normallerine (MGM) göre üretilir. Gerçek sensörler <code>/api/ingest/&lt;parsel&gt;</code> ucundan bağlanabilir. Hesaplar FAO-56 (Allen vd., 1998) yöntemine dayanır.</p>
+  <p>Damla bir bitirme projesi prototipidir. Pano şu an sanal bir tarlayı izliyor: hava, sensörler ve tarla, Şanlıurfa iklim normallerine (MGM) göre üretilir. Bir parselin sonda okumaları <code>/api/ingest/&lt;parsel&gt;</code> ucundan gönderilebilir; hava ve tarla yine sanaldır. Hesaplar FAO-56 (Allen vd., 1998) yöntemine dayanır.</p>
 </footer>
 
 <div class="tip" id="tip" role="status" aria-live="off"></div>

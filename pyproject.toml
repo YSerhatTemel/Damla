@@ -1,14 +1,16 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]  # the first version that reads license = "MIT"
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "damla"
-version = "1.0.0"
+dynamic = ["version"]  # damla.__version__
 description = "Damla: Harran Ovası için veri asimilasyonu ve model öngörülü kontrol tabanlı akıllı sulama karar destek sistemi"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Yusuf Serhat Temel" }]
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "numpy>=1.24",
     "scipy>=1.11",
@@ -16,10 +18,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "matplotlib>=3.7", "pandas>=2.0"]
+dev = ["pytest>=7"]
 
 [project.scripts]
 damla = "damla.api.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "damla.__version__" }
 
 # Only the damla package is installed (results/, scripts/, dist/ stay in the repository);
 # the dashboard files and the climate calibration ship with it as package data.

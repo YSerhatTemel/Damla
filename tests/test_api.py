@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from damla.api import app as api
 from damla.api.app import WEB_DIR, SimulationService, create_app
 from damla.api.serialize import KNOWN_FIELDS, TRUTH_FIELDS, probe_status, round_floats
 from damla.engine import STRATEGIES, ScenarioConfig
@@ -100,6 +101,90 @@ def test_recommendation(client):
     client.post("/api/sim/step", json={"days": 3})
     rec = client.get("/api/recommendation").get_json()
     assert rec["date"] and len(rec["irrigation"]) == 3
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/api/sim/run", {"speed": "hızlı"}), ("/api/sim/run", {"speed": [1]}), ("/api/sim/run", {"speed": 0}),
+    ("/api/sim/run", {"speed": None}), ("/api/sim/step", {"days": 1.5}), ("/api/sim/step", {"days": True}),
+    ("/api/sim/reset", {"horizon": 0}), ("/api/sim/reset", {"delivery_pattern": "abc"}), ("/api/sim/reset", {"zones": []}),
+    ("/api/sim/reset", {"zones": {"A": 1}}), ("/api/sim/reset", {"zones": ["A"]}), ("/api/sim/reset", {"zones": [{"key": "A"}]}),
+    ("/api/sim/reset", {"capacity_m3_day": -5}), ("/api/sim/reset", {"capacity_m3_day": "çok"}), ("/api/sim/reset", {"seed": 1.5}),
+    ("/api/sim/reset", {"climate": "izmir"}), ("/api/sim/reset", {"drainage": "orta"}), ("/api/sim/reset", {"kapasite": 1000}),
+    ("/api/sim/reset", {"mpc_weights": {"su": 1}}), ("/api/sim/reset", {"field_mismatch": {"bypass": 2}}),
+    ("/api/ingest/A", {}), *[(p, [1]) for p in ("/api/sim/run", "/api/sim/step", "/api/sim/reset", "/api/ingest/A")],
+])
+def test_invalid_requests_are_refused_and_change_nothing(client, path, body):
+    """These used to answer 500, or to be accepted and break the next step."""
+    client.post("/api/sim/step", json={"days": 2})
+    r = client.post(path, json=body)
+    assert r.status_code == 400 and r.get_json()["error"]
+    state = client.get("/api/state").get_json()
+    assert state["t"] == 2 and not state["running"]
+    assert client.post("/api/sim/step", json={"days": 1}).get_json()["t"] == 3
+
+
+def test_request_body_must_be_json(client):
+    assert client.post("/api/sim/step", data="üç gün").status_code == 400
+    assert client.post("/api/sim/step", data='{"days": 3}').get_json()["stepped"] == 3  # curl without a content type
+    assert client.post("/api/sim/step").get_json()["stepped"] == 1
+    r = client.post("/api/sim/step", data="x" * 100_000)
+    assert r.status_code == 413 and r.get_json()["error"]
+
+
+def test_invalid_reset_leaves_a_running_season_alone():
+    svc = SimulationService(ScenarioConfig(seed=2, strategy="esik"))
+    client = create_app(svc).test_client()
+    svc.start(speed=0.2)
+    assert client.post("/api/sim/reset", json={"horizon": 99}).status_code == 400
+    running = svc.running
+    svc.pause()
+    assert running
+
+
+def test_pages_of_other_sites_cannot_change_the_simulation(client):
+    """A browser sends such a request without asking (text/plain needs no CORS preflight), but with its Origin."""
+    def post(**headers):
+        headers = {k.replace("_", "-"): v for k, v in headers.items()}
+        return client.post("/api/sim/step", data="{}", content_type="text/plain", headers=headers).status_code
+
+    for origin in ("https://example.com", "http://localhost:9999", "null"):
+        assert post(Origin=origin) == post(Origin=origin, Sec_Fetch_Site="cross-site") == 403
+    assert post(Origin="http://localhost:9999", Sec_Fetch_Site="same-site") == 403  # another program on this computer
+    assert client.get("/api/state").get_json()["t"] == 0
+    assert post(Origin="http://localhost") == 200  # the dashboard over plain http
+    assert post(Origin="https://preview.example", Sec_Fetch_Site="same-origin") == 200  # the dashboard behind a proxy
+
+
+def test_token_protects_changes_but_not_reading():
+    client = create_app(SimulationService(ScenarioConfig(strategy="esik")), token="gizli").test_client()
+    assert client.get("/api/state").status_code == 200 and client.get("/").status_code == 200
+    for headers in ({}, {"Authorization": "Bearer yanlış"}, {"Authorization": "gizli"}):
+        assert client.post("/api/sim/step", json={}, headers=headers).status_code == 401
+    assert client.post("/api/sim/step", json={}, headers={"Authorization": "Bearer gizli"}).status_code == 200
+
+
+def test_token_must_fit_into_the_address(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["damla", "--token", "şifre 1"])
+    with pytest.raises(SystemExit):
+        api.main()
+    assert "--token" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args, expected", [([], None), (["--token", "abc"], "abc"), (["--host", "0.0.0.0"], "generated")])
+def test_server_open_to_the_network_always_has_a_token(args, expected, monkeypatch, capsys):
+    started = {}
+    monkeypatch.delenv("DAMLA_TOKEN", raising=False)
+    monkeypatch.setattr("sys.argv", ["damla", "--strategy", "esik", *args])
+    monkeypatch.setattr(api, "create_app", lambda service, results_dir, token: started.update(token=token) or FakeServer())
+    api.main()
+    token = started["token"]
+    assert (len(token) > 16) if expected == "generated" else token == expected
+    assert (f"/#anahtar={token}" in capsys.readouterr().out) == (token is not None)
+
+
+class FakeServer:
+    def run(self, **kwargs):
+        pass
 
 
 def test_ingest_validation(client):

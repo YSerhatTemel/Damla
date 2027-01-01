@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-from dataclasses import asdict, dataclass, field
+import re
+from dataclasses import asdict, dataclass, field, fields, replace
+from numbers import Integral, Real
 from statistics import median
 
 import numpy as np
@@ -26,7 +28,7 @@ from .agro.crop import COTTON, Crop
 from .agro.soil import SOILS
 from .agro.water_balance import (METHODS, EnsembleForcing, GroundwaterParams, ZoneParams, initial_state,
                                  step as field_step)
-from .climate import get_profile
+from .climate import PROFILES, get_profile
 from .control.base import DecisionContext, ZoneView
 from .control.mpc import MPCController, MPCWeights
 from .control.rules import CalendarDrip, ThresholdDrip, TraditionalFurrow
@@ -64,6 +66,25 @@ def make_strategy(cfg: ScenarioConfig):
     if cfg.strategy in ("damla", "kahin"):
         return MPCController(horizon=cfg.horizon, weights=MPCWeights(**cfg.mpc_weights), oracle=cfg.strategy == "kahin")
     raise KeyError(f"unknown strategy: {cfg.strategy}")
+
+
+@dataclass(frozen=True)
+class FieldMismatch:
+    """How the hidden field deviates from the model that the twin, the MPC and the rules use (experiment E6).
+
+    Nobody is told about it.  The defaults are no deviation: then only the parameters of the field differ from
+    the nominal ones (soil limits, Kc multiplier, probe bias), not its equations.
+    """
+
+    root_depth: float = 1.0  # true maximum root depth, as a fraction of the assumed one
+    p_shift: float = 0.0  # added to the depletion fraction p; negative: stress starts in a wetter soil
+    early_days: int = 0  # the canopy closes and the roots reach their depth this many days earlier
+    bypass: float = 0.0  # share of the infiltrated irrigation that runs past the root zone through cracks
+    profile: float = 0.0  # 0: evenly moist root zone; > 0: the top is wetter than the bottom (1: no depletion on top)
+
+
+MISMATCH_LIMITS = {"root_depth": (0.5, 1.0), "p_shift": (-0.4, 0.2), "early_days": (0, 25), "bypass": (0.0, 0.9),
+                   "profile": (-1.0, 1.0)}
 
 
 @dataclass
@@ -109,18 +130,74 @@ class ScenarioConfig:
     calendar_factor: float = 1.0  # "takvim" irrigates for this multiple of the climatological need
     threshold_trigger: float = 1.0  # "esik" irrigates when the depletion reaches this fraction of RAW
     threshold_source: str = "sonda"  # "esik" reads the raw probes ("sonda") or the twin's estimate ("ikiz")
+    field_mismatch: dict = field(default_factory=dict)  # FieldMismatch settings: the field does not follow the twin's model
 
     def to_dict(self) -> dict:
         d = asdict(self)
         return d
 
+    def validate(self) -> None:
+        """Raise ValueError for a setting the simulation cannot run with."""
+        for f in fields(self):
+            check_type(f.name, getattr(self, f.name), f.type)
+        for name, limits in LIMITS.items():
+            check_range(name, getattr(self, name), *limits)
+        for name, allowed in (("strategy", STRATEGIES), ("climate", PROFILES), ("drainage", DRAINAGE),
+                              ("threshold_source", ThresholdDrip.SOURCES)):
+            if getattr(self, name) not in allowed:
+                raise ValueError(f"{name} şunlardan biri olmalı: {', '.join(allowed)}")
+        if not re.fullmatch("[01]{7}", self.delivery_pattern):
+            raise ValueError("delivery_pattern pazartesiden pazara 7 tane 0 ya da 1 olmalı")
+        for name, settings, known in (("mpc_weights", self.mpc_weights, MPCWeights), ("field_mismatch", self.field_mismatch, FieldMismatch)):
+            kinds = {f.name: f.type for f in fields(known)}
+            for key, value in settings.items():
+                if key not in kinds:
+                    raise ValueError(f"bilinmeyen alan: {name}.{key}")
+                check_type(f"{name}.{key}", value, kinds[key])
+                check_range(f"{name}.{key}", value, *(MISMATCH_LIMITS[key] if known is FieldMismatch else (0, math.inf)))
+        if self.field_mismatch and self.strategy == "kahin":
+            raise ValueError("kahin tarlanın modelini tam bilir; field_mismatch ile kullanılamaz")
+        if not 1 <= len(self.zones) <= 50 or not all(isinstance(z, ZoneSpec) for z in self.zones):
+            raise ValueError("zones 1 ile 50 arasında parsel içermeli")
+        if len({z.key for z in self.zones}) < len(self.zones):
+            raise ValueError("parsellerin key değerleri farklı olmalı")
+        for z in self.zones:
+            check_type("zones.key", z.key, "str")
+            for name, limits in (("area_ha", (0.01, 10_000)), ("ece0", (0, 50))):
+                check_type(f"zones.{name}", getattr(z, name), "float")
+                check_range(f"zones.{name}", getattr(z, name), *limits)
+            if z.soil_key not in SOILS:
+                raise ValueError(f"zones.soil_key şunlardan biri olmalı: {', '.join(SOILS)}")
+
     @classmethod
     def from_dict(cls, d: dict) -> "ScenarioConfig":
         d = dict(d)
-        if "zones" in d and d["zones"] and isinstance(d["zones"][0], dict):
-            d["zones"] = [ZoneSpec(**z) for z in d["zones"]]
+        if isinstance(d.get("zones"), list):
+            d["zones"] = [ZoneSpec(**z) if isinstance(z, dict) else z for z in d["zones"]]
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in d.items() if k in known})
+
+
+# allowed values of the numeric settings, both ends included
+LIMITS = {
+    "seed": (0, 2**32 - 1), "year": (1900, 2200), "capacity_m3_day": (0, 1e7), "forecast_error_scale": (0, 10),
+    "horizon": (1, 14), "ensemble_size": (2, 1000), "ec_iw": (0, 20), "wt0": (0.3, 6), "ec_gw0": (0, 50),
+    "years": (1, 30), "soil_sample_days": (0, 3650), "start_das": (-60, 0), "truth_variability": (0, 2),
+    "probe_bias_sd": (0, 0.1), "calendar_factor": (0.01, 10), "threshold_trigger": (0.01, 2),
+}
+KINDS = {"int": (Integral, "tam sayı"), "float": (Real, "sayı"), "bool": (bool, "true ya da false"), "str": (str, "metin"),
+         "dict": (dict, "nesne"), "list": (list, "liste")}
+
+
+def check_type(name: str, value, kind: str) -> None:
+    expected, label = KINDS[kind]
+    if not isinstance(value, expected) or (isinstance(value, bool) and kind != "bool"):
+        raise ValueError(f"{name} bir {label} olmalı")
+
+
+def check_range(name: str, value, lo, hi) -> None:
+    if not lo <= value <= hi:  # also catches NaN
+        raise ValueError(f"{name} en az {lo} olmalı" if hi == math.inf else f"{name} {lo} ile {hi} arasında olmalı")
 
 
 @dataclass
@@ -133,13 +210,18 @@ class Zone:
     enkf: ZoneEnKF
     salinity: SalinityTracker
     raw_window: list = field(default_factory=list)
+    external: bool = False  # real probes report for this zone: from then on the virtual ones are not read
     ingested: list | None = None
 
 
 class Simulation:
     def __init__(self, config: ScenarioConfig | None = None, crop: Crop = COTTON):
         self.cfg = cfg = config or ScenarioConfig()
+        cfg.validate()
         self.crop = crop
+        self.mismatch = m = FieldMismatch(**cfg.field_mismatch)
+        self.crop_true = replace(crop, zr_max=crop.zr_max * m.root_depth, p_table=crop.p_table + m.p_shift,
+                                 l_ini=crop.l_ini - m.early_days, l_mid=crop.l_mid + m.early_days)
         self.profile = get_profile(cfg.climate)
         self.clim = get_climatology(self.profile)
         self.gw = make_groundwater(cfg)
@@ -166,11 +248,13 @@ class Simulation:
             d_fc = float(np.clip(0.015 * tv * setup.standard_normal(), -0.03, 0.03))
             d_wp = float(np.clip(0.010 * tv * setup.standard_normal(), -0.02, 0.02))
             kc_true = float(np.clip(1.0 + 0.06 * tv * setup.standard_normal(), 0.88, 1.12))
-            p_true = ZoneParams(soil=soil_nom.perturbed(d_fc, d_wp), kc_mult=kc_true, ec_iw=cfg.ec_iw, area_ha=spec.area_ha)
+            p_true = ZoneParams(soil=soil_nom.perturbed(d_fc, d_wp), kc_mult=kc_true, ec_iw=cfg.ec_iw, area_ha=spec.area_ha,
+                                bypass=m.bypass)
             p_nom = ZoneParams(soil=soil_nom, kc_mult=1.0, ec_iw=cfg.ec_iw, area_ha=spec.area_ha)
-            state = initial_state(p_true, crop, cfg.start_das, dr_frac=0.5, dsub_frac=0.45, ece=spec.ece0,
+            state = initial_state(p_true, self.crop_true, cfg.start_das, dr_frac=0.5, dsub_frac=0.45, ece=spec.ece0,
                                   wt=cfg.wt0, ec_gw=cfg.ec_gw0)
             inst = ZoneInstruments.default(setup, bias_sd=cfg.probe_bias_sd)
+            inst.profile = m.profile
             zr0 = crop.root_depth(cfg.start_das)
             enkf = ZoneEnKF(soil_nom, crop, self.gw, p_nom.zs, das0=cfg.start_das, dr0=0.5 * soil_nom.taw(zr0),
                             dsub0=0.45 * soil_nom.taw(p_nom.zs - zr0), config=EnKFConfig(members=cfg.ensemble_size),
@@ -206,9 +290,13 @@ class Simulation:
         return self.cfg.capacity_m3_day if self.cfg.delivery_pattern[date.weekday()] == "1" else 0.0
 
     def ingest(self, zone_key: str, readings: list[dict]) -> None:
-        """Queue real probe readings for a zone; they replace the virtual probes at the next step."""
+        """Queue real probe readings for a zone; the next step uses them.
+
+        From then on the zone has no virtual probes: a day without readings is a day without a measurement.
+        """
         for z in self.zones:
             if z.spec.key == zone_key:
+                z.external = True
                 z.ingested = [ProbeReading(float(r["depth"]), None if r.get("value") is None else float(r["value"]),
                                            "ingested") for r in readings]
                 return
@@ -225,8 +313,10 @@ class Simulation:
 
         views, zone_obs = [], []
         for z in self.zones:
-            if z.ingested is not None:
-                readings, z.ingested = z.ingested, None
+            if z.external:
+                readings, z.ingested = z.ingested or [], None
+                if not readings:
+                    z.raw_window = z.raw_window[1:]  # the raw-probe rule must not act on an old reading for ever
             else:
                 readings = z.instruments.read_probes(z.state.dr, z.state.dsub, z.state.zr, z.params_true.zs,
                                                      z.params_true.soil, self.rng)
@@ -240,6 +330,8 @@ class Simulation:
             s = z.enkf.summary()
             alerts = [f"{d:.1f} m sondası reddedildi" for d in info.rejected]
             alerts += [f"{r.depth:.1f} m sondası veri göndermedi" for r in readings if r.value is None]
+            if not readings:
+                alerts.append("bugün sonda okuması gelmedi; tahmin yalnızca modele dayanıyor")
             views.append(ZoneView(key=z.spec.key, name=z.spec.name, area_ha=z.spec.area_ha, soil=z.params_nominal.soil,
                                   zs=z.params_nominal.zs, dr=s["dr"], dr_sd=s["dr_sd"], dsub=s["dsub"],
                                   kc_mult=s["kc_mult"], zr=s["zr"], ece=z.salinity.ece, wt=wt_meas, dr_raw=dr_raw,
@@ -266,7 +358,7 @@ class Simulation:
         for i, z in enumerate(self.zones):
             gross = float(max(0.0, decision.gross_mm[i]))
             prev = z.state
-            z.state, fl = field_step(prev, z.params_true, crop, self.gw, das=das, et0=w.et0, rain=w.rain,
+            z.state, fl = field_step(prev, z.params_true, self.crop_true, self.gw, das=das, et0=w.et0, rain=w.rain,
                                      gross_irrigation=gross, method=self.method)
             gross_meas = z.instruments.read_flow(gross, self.rng)
             net_meas = gross_meas * (1.0 - self.method.runoff_fraction - self.method.loss_fraction)

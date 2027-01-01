@@ -26,7 +26,7 @@ KNOWN_FIELDS = ["gross", "zr", "dr_est", "dr_sd", "dr_raw", "taw_est", "raw_est"
 # ... and the hidden state of the virtual field, which the dashboard shows only in the curves named "Gerçek".
 TRUTH_FIELDS = ["dr_true", "taw", "raw", "ks", "eta", "etc", "dp", "perc", "ece", "wt", "kc_true", "cr"]
 ZONE_FIELDS = KNOWN_FIELDS + TRUTH_FIELDS
-EXPERIMENT_FILES = ("e1_summary", "e2_twin", "e3_sensitivity", "e5_rival")
+EXPERIMENT_FILES = ("e1_summary", "e2_twin", "e3_sensitivity", "e5_rival", "e6_mismatch")
 
 
 def dashboard_meta() -> dict:

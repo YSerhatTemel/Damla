@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 
 from damla.engine import ScenarioConfig, Simulation
-from scripts.run_experiments import RIVAL_RULES, RIVAL_SCENARIOS
+from scripts.run_experiments import MISMATCHES, RIVAL_RULES, RIVAL_SCENARIOS
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
-E1, E5 = RESULTS / "e1_runs.csv", RESULTS / "e5_rival_runs.csv"
+E1, E5, E6 = RESULTS / "e1_runs.csv", RESULTS / "e5_rival_runs.csv", RESULTS / "e6_mismatch_runs.csv"
 
 # Rule strategies are deterministic for a seed.  The MPC solves a MILP with the HiGHS version bundled with SciPy,
 # and another version may return another, equally good plan: over 30 seasons the irrigation of a single season
@@ -44,4 +44,15 @@ def test_recorded_e5_run_is_reproduced(rule, setting, label):
     config, name, _ = RIVAL_RULES[rule]
     farm = season(seed=2, **config, **{name: setting}, **RIVAL_SCENARIOS[label])
     for metric in ("irrigation_mm", "yield_kg_ha", "deep_percolation_mm"):
+        assert farm[metric] == pytest.approx(float(recorded[metric]), rel=1e-6, abs=1e-3), metric
+
+
+@pytest.mark.skipif(not E6.exists(), reason="results/e6_mismatch_runs.csv is not present")
+@pytest.mark.parametrize("label", list(MISMATCHES))
+def test_recorded_e6_run_is_reproduced(label):
+    with E6.open(encoding="utf-8") as f:
+        recorded = next(r for r in csv.DictReader(f)
+                        if (r["rule"], r["setting"], r["label"], r["seed"]) == ("esik_ikiz", "0.5", label, "3"))
+    farm = season(seed=3, strategy="esik", threshold_source="ikiz", threshold_trigger=0.5, field_mismatch=MISMATCHES[label])
+    for metric in ("irrigation_mm", "yield_kg_ha", "deep_percolation_mm", "rmse_twin"):
         assert farm[metric] == pytest.approx(float(recorded[metric]), rel=1e-6, abs=1e-3), metric
