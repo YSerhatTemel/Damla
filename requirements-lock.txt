@@ -1,0 +1,25 @@
+# Exact versions with which the test suite was last verified
+# (Python 3.14.4, Windows 11, 1 January 2027).
+#
+#   pip install -r requirements-lock.txt
+#
+# The MPC solves a MILP with HiGHS, which ships inside SciPy. Other SciPy
+# versions can choose different, equally good plans: the irrigation depth of a
+# single season moves by up to about 6 %, 30-season means by about 0.1 %. So
+# regenerate and reproduce results/ with this file; results/provenance.json
+# records the environment of each experiment run.
+blinker==1.9.0
+click==8.5.1
+colorama==0.4.6
+Flask==3.1.3
+iniconfig==2.3.1
+itsdangerous==2.2.0
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+numpy==2.5.5
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+scipy==1.18.1
+Werkzeug==3.1.9

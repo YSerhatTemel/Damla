@@ -1,0 +1,1180 @@
+{
+  "scenarios": {
+    "temel": {
+      "n": 30,
+      "damla": {
+        "irrigation_mm": 1004.5464466666667,
+        "yield_kg_ha": 5995.224746666666,
+        "deep_percolation_mm": 2.4705533333333336,
+        "stress_days": 0.7999966666666668,
+        "events": 57.98889
+      },
+      "rules": {
+        "takvim": {
+          "curve": [
+            {
+              "setting": 0.8,
+              "irrigation_mm": 825.3241933333333,
+              "yield_kg_ha": 5419.531829999999,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 76.95555666666665,
+              "events": 53.23334333333333
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 929.2204166666667,
+              "yield_kg_ha": 5778.702243333332,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 33.15555,
+              "events": 53.46667333333333
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 1030.6088366666668,
+              "yield_kg_ha": 5962.60287,
+              "deep_percolation_mm": 9.115646666666667,
+              "stress_days": 6.022226666666667,
+              "events": 53.688896666666665
+            },
+            {
+              "setting": 1.1,
+              "irrigation_mm": 1100.8252033333335,
+              "yield_kg_ha": 5994.761939999999,
+              "deep_percolation_mm": 31.538659999999997,
+              "stress_days": 0.9444499999999999,
+              "events": 53.86667666666666
+            },
+            {
+              "setting": 1.2,
+              "irrigation_mm": 1153.665346666667,
+              "yield_kg_ha": 5999.50149,
+              "deep_percolation_mm": 63.810010000000005,
+              "stress_days": 0.16666333333333333,
+              "events": 54.04445666666666
+            },
+            {
+              "setting": 1.35,
+              "irrigation_mm": 1214.1112133333334,
+              "yield_kg_ha": 5999.843506666667,
+              "deep_percolation_mm": 113.58128666666666,
+              "stress_days": 0.11111,
+              "events": 54.244456666666665
+            },
+            {
+              "setting": 1.5,
+              "irrigation_mm": 1262.8030966666663,
+              "yield_kg_ha": 5999.850503333333,
+              "deep_percolation_mm": 157.16289,
+              "stress_days": 0.1,
+              "events": 54.44445333333333
+            },
+            {
+              "setting": 1.75,
+              "irrigation_mm": 1327.9302733333332,
+              "yield_kg_ha": 5999.850503333333,
+              "deep_percolation_mm": 216.49472000000003,
+              "stress_days": 0.1,
+              "events": 54.67779333333333
+            },
+            {
+              "setting": 2.0,
+              "irrigation_mm": 1379.5171833333332,
+              "yield_kg_ha": 5999.850503333333,
+              "deep_percolation_mm": 263.94182333333333,
+              "stress_days": 0.1,
+              "events": 54.844453333333334
+            },
+            {
+              "setting": 2.5,
+              "irrigation_mm": 1457.8617133333332,
+              "yield_kg_ha": 5999.850503333333,
+              "deep_percolation_mm": 336.6928566666666,
+              "stress_days": 0.1,
+              "events": 55.16668333333333
+            }
+          ],
+          "same_water": {
+            "mean_diff": 58.8294492040772,
+            "ci_lo": 45.837649109279134,
+            "ci_hi": 71.82124929887527,
+            "wilcoxon_p": 1.862645149230957e-09,
+            "relative": 0.009909961560211943,
+            "setting": 0.9773156958952133,
+            "outside": 0,
+            "holm_p": 2.2351741790771484e-08
+          }
+        },
+        "esik_sonda": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 1382.0849866666663,
+              "yield_kg_ha": 5999.633876666668,
+              "deep_percolation_mm": 279.7745033333333,
+              "stress_days": 0.03333333333333333,
+              "events": 96.58889000000002
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 1295.8870866666666,
+              "yield_kg_ha": 5999.462646666667,
+              "deep_percolation_mm": 205.93918666666664,
+              "stress_days": 0.07777666666666666,
+              "events": 82.38888999999998
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 1174.7985499999998,
+              "yield_kg_ha": 5995.103453333333,
+              "deep_percolation_mm": 104.71153,
+              "stress_days": 0.6777766666666667,
+              "events": 71.84444
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 1105.5164499999998,
+              "yield_kg_ha": 5993.867986666666,
+              "deep_percolation_mm": 50.71492333333333,
+              "stress_days": 0.9333266666666666,
+              "events": 66.07778
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 1054.7349299999998,
+              "yield_kg_ha": 5985.690923333333,
+              "deep_percolation_mm": 18.553680000000004,
+              "stress_days": 2.01111,
+              "events": 62.488886666666666
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 1020.93483,
+              "yield_kg_ha": 5969.069736666666,
+              "deep_percolation_mm": 4.4370899999999995,
+              "stress_days": 4.4777733333333325,
+              "events": 60.58890666666666
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 996.3544399999998,
+              "yield_kg_ha": 5938.7368233333345,
+              "deep_percolation_mm": 0.9009666666666668,
+              "stress_days": 8.722226666666666,
+              "events": 58.66666333333333
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 967.5518733333333,
+              "yield_kg_ha": 5872.977406666668,
+              "deep_percolation_mm": 0.18347666666666665,
+              "stress_days": 17.322236666666665,
+              "events": 56.511116666666666
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 925.9592600000001,
+              "yield_kg_ha": 5755.657430000002,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 32.711106666666666,
+              "events": 53.722229999999996
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 872.53944,
+              "yield_kg_ha": 5563.50135,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 54.611110000000004,
+              "events": 50.011116666666666
+            }
+          ],
+          "same_water": {
+            "mean_diff": 43.50823479545916,
+            "ci_lo": 33.1061264095507,
+            "ci_hi": 53.91034318136762,
+            "wilcoxon_p": 1.862645149230957e-09,
+            "relative": 0.007310199454002599,
+            "setting": 0.6692065710824957,
+            "outside": 0,
+            "holm_p": 2.2351741790771484e-08
+          }
+        },
+        "esik_ikiz": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 1122.01642,
+              "yield_kg_ha": 5999.911770000001,
+              "deep_percolation_mm": 31.760556666666666,
+              "stress_days": 0.01111,
+              "events": 86.67777
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 1098.7221033333333,
+              "yield_kg_ha": 5999.902363333333,
+              "deep_percolation_mm": 17.577873333333336,
+              "stress_days": 0.01111,
+              "events": 69.16666000000001
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 1069.7845066666666,
+              "yield_kg_ha": 5999.911276666667,
+              "deep_percolation_mm": 5.222296666666667,
+              "stress_days": 0.01111,
+              "events": 64.32222333333333
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 1051.90734,
+              "yield_kg_ha": 5997.612883333332,
+              "deep_percolation_mm": 1.84929,
+              "stress_days": 0.3444433333333333,
+              "events": 62.633336666666665
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 1031.9722800000002,
+              "yield_kg_ha": 5997.2870766666665,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 0.37777999999999995,
+              "events": 61.06667
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 1016.4409400000002,
+              "yield_kg_ha": 5992.806159999999,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 1.0444400000000003,
+              "events": 60.155546666666666
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 1000.1445299999999,
+              "yield_kg_ha": 5985.957663333333,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 2.299986666666667,
+              "events": 58.84444333333333
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 977.9346899999999,
+              "yield_kg_ha": 5961.455296666666,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 6.71111,
+              "events": 57.43333333333333
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 948.1442000000001,
+              "yield_kg_ha": 5892.304899999999,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 17.988896666666665,
+              "events": 54.65556
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 905.2178666666667,
+              "yield_kg_ha": 5765.401793333334,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 44.34444666666666,
+              "events": 50.91110666666667
+            }
+          ],
+          "same_water": {
+            "mean_diff": 9.340443444002934,
+            "ci_lo": 3.7546604986841086,
+            "ci_hi": 14.92622638932176,
+            "wilcoxon_p": 0.0013237952027345071,
+            "relative": 0.001560411623554811,
+            "setting": 0.6633011242354337,
+            "outside": 0,
+            "holm_p": 0.013237952027345071
+          }
+        }
+      }
+    },
+    "teslim_5_7": {
+      "n": 10,
+      "damla": {
+        "irrigation_mm": 927.94668,
+        "yield_kg_ha": 5736.43039,
+        "deep_percolation_mm": 5.95884,
+        "stress_days": 20.466650000000005,
+        "events": 61.2
+      },
+      "rules": {
+        "takvim": {
+          "curve": [
+            {
+              "setting": 0.8,
+              "irrigation_mm": 586.35784,
+              "yield_kg_ha": 4428.727990000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 123.43334,
+              "events": 37.76666
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 660.0260599999999,
+              "yield_kg_ha": 4760.51266,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 112.86668,
+              "events": 38.0
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 731.99361,
+              "yield_kg_ha": 5080.29184,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 95.89999,
+              "events": 38.13334
+            },
+            {
+              "setting": 1.1,
+              "irrigation_mm": 781.5598399999999,
+              "yield_kg_ha": 5286.4405400000005,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 76.03333,
+              "events": 38.26667
+            },
+            {
+              "setting": 1.2,
+              "irrigation_mm": 819.1135700000001,
+              "yield_kg_ha": 5423.576370000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 58.76667,
+              "events": 38.36667
+            },
+            {
+              "setting": 1.35,
+              "irrigation_mm": 862.2001399999999,
+              "yield_kg_ha": 5548.5575,
+              "deep_percolation_mm": 1.1324999999999998,
+              "stress_days": 43.93334,
+              "events": 38.6
+            },
+            {
+              "setting": 1.5,
+              "irrigation_mm": 897.2661599999999,
+              "yield_kg_ha": 5634.449200000001,
+              "deep_percolation_mm": 3.16754,
+              "stress_days": 36.10001,
+              "events": 38.80001
+            },
+            {
+              "setting": 1.75,
+              "irrigation_mm": 944.91644,
+              "yield_kg_ha": 5710.9524599999995,
+              "deep_percolation_mm": 15.018930000000001,
+              "stress_days": 30.16666,
+              "events": 38.93335
+            },
+            {
+              "setting": 2.0,
+              "irrigation_mm": 982.3303,
+              "yield_kg_ha": 5742.501129999999,
+              "deep_percolation_mm": 31.41634,
+              "stress_days": 27.03333,
+              "events": 39.06668
+            },
+            {
+              "setting": 2.5,
+              "irrigation_mm": 1038.29138,
+              "yield_kg_ha": 5753.98429,
+              "deep_percolation_mm": 66.537,
+              "stress_days": 26.0,
+              "events": 39.266679999999994
+            }
+          ],
+          "same_water": {
+            "mean_diff": 46.4714934221076,
+            "ci_lo": 17.44059879579547,
+            "ci_hi": 75.50238804841973,
+            "wilcoxon_p": 0.01953125,
+            "relative": 0.008167281041354606,
+            "setting": 1.6613980929776282,
+            "outside": 0,
+            "holm_p": 0.05859375
+          }
+        },
+        "esik_sonda": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 1098.08201,
+              "yield_kg_ha": 5704.96441,
+              "deep_percolation_mm": 119.83177,
+              "stress_days": 29.16667,
+              "events": 76.56667999999999
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 1068.6473,
+              "yield_kg_ha": 5684.99301,
+              "deep_percolation_mm": 98.37796999999999,
+              "stress_days": 30.866679999999995,
+              "events": 70.4
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 1019.6781100000001,
+              "yield_kg_ha": 5655.679480000001,
+              "deep_percolation_mm": 62.32911,
+              "stress_days": 34.1,
+              "events": 65.30001
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 974.82384,
+              "yield_kg_ha": 5598.0633100000005,
+              "deep_percolation_mm": 37.66537,
+              "stress_days": 38.20001,
+              "events": 61.80001
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 936.9137799999999,
+              "yield_kg_ha": 5551.905779999999,
+              "deep_percolation_mm": 16.64066,
+              "stress_days": 41.63333,
+              "events": 59.39999
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 893.73933,
+              "yield_kg_ha": 5484.717839999999,
+              "deep_percolation_mm": 3.129,
+              "stress_days": 48.10001,
+              "events": 56.53333
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 870.59106,
+              "yield_kg_ha": 5438.8787600000005,
+              "deep_percolation_mm": 2.2882,
+              "stress_days": 50.03332,
+              "events": 54.73334
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 840.8871999999999,
+              "yield_kg_ha": 5378.46513,
+              "deep_percolation_mm": 0.2649,
+              "stress_days": 55.76666,
+              "events": 52.4
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 808.85033,
+              "yield_kg_ha": 5280.13718,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 66.16667,
+              "events": 50.63334
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 770.4427900000001,
+              "yield_kg_ha": 5173.906190000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 77.9,
+              "events": 47.8
+            }
+          ],
+          "same_water": {
+            "mean_diff": 192.1385181276356,
+            "ci_lo": 164.973994225953,
+            "ci_hi": 219.3030420293182,
+            "wilcoxon_p": 0.001953125,
+            "relative": 0.03465519539157098,
+            "setting": 0.5007850510376076,
+            "outside": 0,
+            "holm_p": 0.017578125
+          }
+        },
+        "esik_ikiz": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 984.1737999999999,
+              "yield_kg_ha": 5736.16228,
+              "deep_percolation_mm": 3.99027,
+              "stress_days": 31.133320000000005,
+              "events": 72.46667
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 974.1023000000001,
+              "yield_kg_ha": 5702.26668,
+              "deep_percolation_mm": 3.2844300000000004,
+              "stress_days": 34.06666,
+              "events": 64.96667
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 956.5293099999999,
+              "yield_kg_ha": 5653.62533,
+              "deep_percolation_mm": 1.22357,
+              "stress_days": 38.56666,
+              "events": 62.20001
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 936.73824,
+              "yield_kg_ha": 5611.33993,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 42.20001,
+              "events": 60.26667
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 914.5276,
+              "yield_kg_ha": 5563.81855,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 46.86666,
+              "events": 58.599990000000005
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 888.8878200000001,
+              "yield_kg_ha": 5513.04692,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 50.03332,
+              "events": 56.89999
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 868.51734,
+              "yield_kg_ha": 5479.80581,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 53.333330000000004,
+              "events": 55.333330000000004
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 840.92467,
+              "yield_kg_ha": 5427.6006,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 58.599990000000005,
+              "events": 53.333330000000004
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 815.7765899999999,
+              "yield_kg_ha": 5372.251340000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 65.16666000000001,
+              "events": 51.83332
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 783.1100100000001,
+              "yield_kg_ha": 5276.59204,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 82.5,
+              "events": 49.8
+            }
+          ],
+          "same_water": {
+            "mean_diff": 142.983291973421,
+            "ci_lo": 117.52551190712403,
+            "ci_hi": 168.44107203971794,
+            "wilcoxon_p": 0.001953125,
+            "relative": 0.025562643119279138,
+            "setting": 0.43990400586317013,
+            "outside": 0,
+            "holm_p": 0.017578125
+          }
+        }
+      }
+    },
+    "kapasite_1000": {
+      "n": 10,
+      "damla": {
+        "irrigation_mm": 894.84232,
+        "yield_kg_ha": 5569.05982,
+        "deep_percolation_mm": 6.4544299999999994,
+        "stress_days": 24.80001,
+        "events": 56.06666
+      },
+      "rules": {
+        "takvim": {
+          "curve": [
+            {
+              "setting": 0.8,
+              "irrigation_mm": 759.69805,
+              "yield_kg_ha": 5183.95409,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 84.99998000000001,
+              "events": 52.666669999999996
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 799.09214,
+              "yield_kg_ha": 5325.016120000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 67.43333,
+              "events": 53.03333
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 831.03477,
+              "yield_kg_ha": 5422.796,
+              "deep_percolation_mm": 0.2062,
+              "stress_days": 56.5,
+              "events": 53.19999
+            },
+            {
+              "setting": 1.1,
+              "irrigation_mm": 858.2591399999999,
+              "yield_kg_ha": 5494.470139999999,
+              "deep_percolation_mm": 1.2612400000000001,
+              "stress_days": 50.466660000000005,
+              "events": 53.36666
+            },
+            {
+              "setting": 1.2,
+              "irrigation_mm": 881.7582500000001,
+              "yield_kg_ha": 5549.205110000001,
+              "deep_percolation_mm": 3.5226599999999997,
+              "stress_days": 46.43334,
+              "events": 53.499990000000004
+            },
+            {
+              "setting": 1.35,
+              "irrigation_mm": 911.67821,
+              "yield_kg_ha": 5610.03045,
+              "deep_percolation_mm": 9.084769999999999,
+              "stress_days": 42.0,
+              "events": 53.76666
+            },
+            {
+              "setting": 1.5,
+              "irrigation_mm": 937.44897,
+              "yield_kg_ha": 5644.40981,
+              "deep_percolation_mm": 18.190500000000004,
+              "stress_days": 39.06666,
+              "events": 53.966660000000005
+            },
+            {
+              "setting": 1.75,
+              "irrigation_mm": 972.10046,
+              "yield_kg_ha": 5668.22298,
+              "deep_percolation_mm": 36.466530000000006,
+              "stress_days": 36.60001,
+              "events": 54.19999
+            },
+            {
+              "setting": 2.0,
+              "irrigation_mm": 999.3175699999999,
+              "yield_kg_ha": 5674.11945,
+              "deep_percolation_mm": 55.111990000000006,
+              "stress_days": 36.200019999999995,
+              "events": 54.39999
+            },
+            {
+              "setting": 2.5,
+              "irrigation_mm": 1039.34654,
+              "yield_kg_ha": 5683.05853,
+              "deep_percolation_mm": 86.53441,
+              "stress_days": 35.36665000000001,
+              "events": 54.63331000000001
+            }
+          ],
+          "same_water": {
+            "mean_diff": -14.15259752770935,
+            "ci_lo": -46.11261519489021,
+            "ci_hi": 17.80742013947151,
+            "wilcoxon_p": 0.431640625,
+            "relative": -0.0025348484831562677,
+            "setting": 1.2694291240863431,
+            "outside": 0,
+            "holm_p": 0.64453125
+          }
+        },
+        "esik_sonda": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 1072.86933,
+              "yield_kg_ha": 5569.4578,
+              "deep_percolation_mm": 136.70257,
+              "stress_days": 37.466660000000005,
+              "events": 63.999990000000004
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 1042.18924,
+              "yield_kg_ha": 5553.60763,
+              "deep_percolation_mm": 112.75985999999997,
+              "stress_days": 39.2,
+              "events": 56.0
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 995.1022300000001,
+              "yield_kg_ha": 5513.07653,
+              "deep_percolation_mm": 76.11423,
+              "stress_days": 41.66666,
+              "events": 51.03332
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 938.9664299999998,
+              "yield_kg_ha": 5460.9001,
+              "deep_percolation_mm": 36.84821,
+              "stress_days": 45.89999,
+              "events": 47.3
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 898.49513,
+              "yield_kg_ha": 5414.884639999999,
+              "deep_percolation_mm": 14.718099999999998,
+              "stress_days": 49.033339999999995,
+              "events": 44.93333
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 871.33333,
+              "yield_kg_ha": 5359.18055,
+              "deep_percolation_mm": 6.812,
+              "stress_days": 52.0,
+              "events": 43.56667
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 839.33333,
+              "yield_kg_ha": 5316.23287,
+              "deep_percolation_mm": 1.1061599999999998,
+              "stress_days": 54.73333,
+              "events": 41.96667
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 810.66668,
+              "yield_kg_ha": 5237.31258,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 60.53333,
+              "events": 40.53332
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 785.3333399999999,
+              "yield_kg_ha": 5175.69215,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 68.43333,
+              "events": 39.26666
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 750.0,
+              "yield_kg_ha": 5074.0397299999995,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 81.63333,
+              "events": 37.5
+            }
+          ],
+          "same_water": {
+            "mean_diff": 150.85949910672744,
+            "ci_lo": 116.2887350396348,
+            "ci_hi": 185.4302631738201,
+            "wilcoxon_p": 0.001953125,
+            "relative": 0.027843101061618917,
+            "setting": 0.49590729931811284,
+            "outside": 0,
+            "holm_p": 0.017578125
+          }
+        },
+        "esik_ikiz": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 942.5991,
+              "yield_kg_ha": 5609.842360000001,
+              "deep_percolation_mm": 5.37213,
+              "stress_days": 41.36667,
+              "events": 62.13333
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 934.0276399999999,
+              "yield_kg_ha": 5580.584569999999,
+              "deep_percolation_mm": 3.4901600000000004,
+              "stress_days": 43.53332,
+              "events": 50.1
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 917.84997,
+              "yield_kg_ha": 5518.1104399999995,
+              "deep_percolation_mm": 1.96894,
+              "stress_days": 48.96667,
+              "events": 46.66668
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 901.5796699999999,
+              "yield_kg_ha": 5474.378169999999,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 51.666669999999996,
+              "events": 45.23333
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 883.28677,
+              "yield_kg_ha": 5427.15864,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 55.033339999999995,
+              "events": 44.16666
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 861.3333399999999,
+              "yield_kg_ha": 5387.01443,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 57.633320000000005,
+              "events": 43.06666
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 837.3333399999999,
+              "yield_kg_ha": 5334.1160199999995,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 61.53332,
+              "events": 41.86666
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 813.3333200000001,
+              "yield_kg_ha": 5295.29342,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 64.5,
+              "events": 40.66668
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 790.00001,
+              "yield_kg_ha": 5243.67381,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 70.4,
+              "events": 39.499990000000004
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 756.66667,
+              "yield_kg_ha": 5160.503879999999,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 86.43332000000001,
+              "events": 37.833330000000004
+            }
+          ],
+          "same_water": {
+            "mean_diff": 112.71341960038345,
+            "ci_lo": 87.6821310616412,
+            "ci_hi": 137.7447081391257,
+            "wilcoxon_p": 0.001953125,
+            "relative": 0.020657306433500708,
+            "setting": 0.4376994812363678,
+            "outside": 0,
+            "holm_p": 0.017578125
+          }
+        }
+      }
+    },
+    "akcakale": {
+      "n": 10,
+      "damla": {
+        "irrigation_mm": 1243.28099,
+        "yield_kg_ha": 5713.9479599999995,
+        "deep_percolation_mm": 9.46736,
+        "stress_days": 19.933339999999998,
+        "events": 80.0
+      },
+      "rules": {
+        "takvim": {
+          "curve": [
+            {
+              "setting": 0.8,
+              "irrigation_mm": 1038.1050300000002,
+              "yield_kg_ha": 5241.74911,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 88.70000999999999,
+              "events": 53.46668
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 1112.96399,
+              "yield_kg_ha": 5461.251400000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 59.53333,
+              "events": 53.70001
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 1169.76557,
+              "yield_kg_ha": 5585.958100000001,
+              "deep_percolation_mm": 0.9925,
+              "stress_days": 42.79999,
+              "events": 53.833330000000004
+            },
+            {
+              "setting": 1.1,
+              "irrigation_mm": 1215.0767,
+              "yield_kg_ha": 5662.032020000001,
+              "deep_percolation_mm": 5.1374,
+              "stress_days": 35.03333,
+              "events": 53.9
+            },
+            {
+              "setting": 1.2,
+              "irrigation_mm": 1254.05913,
+              "yield_kg_ha": 5712.1929,
+              "deep_percolation_mm": 13.18216,
+              "stress_days": 30.6,
+              "events": 54.2
+            },
+            {
+              "setting": 1.35,
+              "irrigation_mm": 1303.8449100000003,
+              "yield_kg_ha": 5745.313590000001,
+              "deep_percolation_mm": 33.36208,
+              "stress_days": 28.20001,
+              "events": 54.43334
+            },
+            {
+              "setting": 1.5,
+              "irrigation_mm": 1345.16526,
+              "yield_kg_ha": 5752.0794399999995,
+              "deep_percolation_mm": 58.149620000000006,
+              "stress_days": 27.500009999999996,
+              "events": 54.56668
+            },
+            {
+              "setting": 1.75,
+              "irrigation_mm": 1401.47671,
+              "yield_kg_ha": 5760.87747,
+              "deep_percolation_mm": 96.82073,
+              "stress_days": 26.4,
+              "events": 54.833349999999996
+            },
+            {
+              "setting": 2.0,
+              "irrigation_mm": 1445.5135599999999,
+              "yield_kg_ha": 5767.8011799999995,
+              "deep_percolation_mm": 132.28209,
+              "stress_days": 25.733320000000003,
+              "events": 54.93335
+            },
+            {
+              "setting": 2.5,
+              "irrigation_mm": 1510.5218,
+              "yield_kg_ha": 5780.1807,
+              "deep_percolation_mm": 190.31163999999998,
+              "stress_days": 24.73334,
+              "events": 55.36668999999999
+            }
+          ],
+          "same_water": {
+            "mean_diff": 13.09619950053866,
+            "ci_lo": -13.379824668877038,
+            "ci_hi": 39.572223669954354,
+            "wilcoxon_p": 0.322265625,
+            "relative": 0.002297235580002396,
+            "setting": 1.1744946189076937,
+            "outside": 0,
+            "holm_p": 0.64453125
+          }
+        },
+        "esik_sonda": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 1498.6026399999998,
+              "yield_kg_ha": 5701.96295,
+              "deep_percolation_mm": 209.48751000000001,
+              "stress_days": 29.9,
+              "events": 105.63334
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 1434.9182299999998,
+              "yield_kg_ha": 5678.43097,
+              "deep_percolation_mm": 162.69507000000002,
+              "stress_days": 30.86667,
+              "events": 94.30001
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 1351.2107299999998,
+              "yield_kg_ha": 5648.3621299999995,
+              "deep_percolation_mm": 100.03702999999999,
+              "stress_days": 33.19999,
+              "events": 86.2
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 1281.98347,
+              "yield_kg_ha": 5616.091340000001,
+              "deep_percolation_mm": 53.4397,
+              "stress_days": 36.13331000000001,
+              "events": 80.76668
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 1225.93209,
+              "yield_kg_ha": 5571.36865,
+              "deep_percolation_mm": 19.98709,
+              "stress_days": 38.9,
+              "events": 76.76668
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 1187.81246,
+              "yield_kg_ha": 5532.76778,
+              "deep_percolation_mm": 5.8444,
+              "stress_days": 42.53335,
+              "events": 74.1
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 1158.8866,
+              "yield_kg_ha": 5477.33967,
+              "deep_percolation_mm": 1.1287299999999998,
+              "stress_days": 47.66666,
+              "events": 72.3
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 1125.3676600000001,
+              "yield_kg_ha": 5437.090120000001,
+              "deep_percolation_mm": 0.63633,
+              "stress_days": 53.36667,
+              "events": 69.16666000000001
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 1094.1827399999997,
+              "yield_kg_ha": 5359.48325,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 63.36665000000001,
+              "events": 67.63333
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 1051.3676600000001,
+              "yield_kg_ha": 5247.38213,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 78.86665,
+              "events": 64.23334
+            }
+          ],
+          "same_water": {
+            "mean_diff": 127.14524903849569,
+            "ci_lo": 98.8923258697421,
+            "ci_hi": 155.39817220724927,
+            "wilcoxon_p": 0.001953125,
+            "relative": 0.022758141931346926,
+            "setting": 0.4449546044492568,
+            "outside": 0,
+            "holm_p": 0.017578125
+          }
+        },
+        "esik_ikiz": {
+          "curve": [
+            {
+              "setting": 0.1,
+              "irrigation_mm": 1302.72803,
+              "yield_kg_ha": 5719.757100000001,
+              "deep_percolation_mm": 9.40633,
+              "stress_days": 31.066679999999998,
+              "events": 99.76668
+            },
+            {
+              "setting": 0.2,
+              "irrigation_mm": 1279.1807700000002,
+              "yield_kg_ha": 5695.81777,
+              "deep_percolation_mm": 4.814159999999999,
+              "stress_days": 33.13333,
+              "events": 85.03334
+            },
+            {
+              "setting": 0.3,
+              "irrigation_mm": 1257.35359,
+              "yield_kg_ha": 5670.4507,
+              "deep_percolation_mm": 0.98809,
+              "stress_days": 36.10001,
+              "events": 80.26667
+            },
+            {
+              "setting": 0.4,
+              "irrigation_mm": 1233.5602299999998,
+              "yield_kg_ha": 5634.55725,
+              "deep_percolation_mm": 0.32544000000000006,
+              "stress_days": 39.26667,
+              "events": 78.46667
+            },
+            {
+              "setting": 0.5,
+              "irrigation_mm": 1209.3617000000002,
+              "yield_kg_ha": 5604.6062,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 41.266650000000006,
+              "events": 75.86666
+            },
+            {
+              "setting": 0.6,
+              "irrigation_mm": 1183.8868100000002,
+              "yield_kg_ha": 5562.038860000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 45.26667,
+              "events": 74.4
+            },
+            {
+              "setting": 0.7,
+              "irrigation_mm": 1159.03486,
+              "yield_kg_ha": 5528.580250000001,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 48.13334,
+              "events": 72.56667999999999
+            },
+            {
+              "setting": 0.8,
+              "irrigation_mm": 1143.0717200000001,
+              "yield_kg_ha": 5513.340749999999,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 50.099990000000005,
+              "events": 71.13332
+            },
+            {
+              "setting": 0.9,
+              "irrigation_mm": 1114.70127,
+              "yield_kg_ha": 5460.73384,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 59.400009999999995,
+              "events": 69.03334
+            },
+            {
+              "setting": 1.0,
+              "irrigation_mm": 1082.2937299999999,
+              "yield_kg_ha": 5382.89351,
+              "deep_percolation_mm": 0.0,
+              "stress_days": 75.59999,
+              "events": 66.60001
+            }
+          ],
+          "same_water": {
+            "mean_diff": 65.38190774821396,
+            "ci_lo": 44.201178212830996,
+            "ci_hi": 86.56263728359693,
+            "wilcoxon_p": 0.001953125,
+            "relative": 0.011574956748916768,
+            "setting": 0.3611578944204785,
+            "outside": 0,
+            "holm_p": 0.017578125
+          }
+        }
+      }
+    }
+  }
+}
